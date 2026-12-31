@@ -26,6 +26,11 @@ services:
     # 若改用宿主机目录 bind mount（如 ./data:/app/data），请先在宿主机执行：mkdir -p ./data && chown -R 10001:10001 ./data
     volumes:
       - sc_max_api_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   sc_max_api_data:
