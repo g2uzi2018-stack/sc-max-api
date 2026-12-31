@@ -19,7 +19,7 @@
 | **SCNet 4.5.1 完整对齐** | 适配 4.5.1 请求指纹（`version=4.5.1`、Stainless `7.59.0`）、统一计费账户解析（支持 `Leader` 与 `Member` 账号）、`createActivityApiKey({accountId})`，并支持解密 4.5.1 桌面端 `local:` AES-256-GCM `config.json` |
 | **号池与智能容错** | 0 现金余额但有免费 Token 的账号优先正常调度；HTTP `434` 按 `(账号, 模型)` 细粒度短期冷却并自动换号（不影响同账号其他有免费额度的模型）；HTTP `429` 遵循 `Retry-After` 冷却换号；`401/403` 自动重建凭据重试 |
 | **Linux Docker 生产就绪** | 纯静态二进制多阶段 Alpine 镜像（含 `ca-certificates`、`tzdata`、UID `10001` 非 root 运行、内置 `-healthcheck` 探针、优雅退出与 AES-256-GCM 状态加密） |
-| **内嵌管理控制台** | 零前端构建依赖的单页控制台（总览 / 账号与福利 / 网关密钥 / 模型目录 / 请求日志 / 系统设置），采用 `HttpOnly` 会话 Cookie 登录与同源写保护 |
+| **内嵌管理控制台** | 零前端构建依赖的 Apple HIG 浅色风单页控制台（总览 / 账号与福利 / 网关密钥 / 模型目录 / 请求日志 / 系统设置），支持分段登录、毛玻璃确认弹窗、模型与日志即时搜索、移动端胶囊导航、`HttpOnly` 会话 Cookie 与同源写保护 |
 
 ---
 
@@ -51,7 +51,8 @@ SCNET_ENFORCE_ONLY_FREE=true
 > **安全提示**：
 > - `docker-compose.yml` 默认将端口绑定在宿主机 `127.0.0.1:10088`（推荐通过 SSH 端口转发或 Nginx/Caddy HTTPS 反向代理访问控制台）。如需局域网直连，可将 `SCNET2API_BIND_ADDR` 设为 `0.0.0.0`，但请务必开启 HTTPS 或仅在受信任内网使用。
 > - 请勿在 `network_mode: host` 且未签发任何网关密钥的状态下将同机反向代理直接暴露至公网（Docker 默认 bridge 网络下 `SCNET2API_HOST=0.0.0.0` 已严格关闭无密钥回环自举，未签发密钥前 `/v1/*` 统一返回 `503 setup_required`）。
-> - 默认使用 Docker 命名卷 `sc_max_api_data` 挂载 `/app/data`。若改为宿主机目录 bind mount（如 `./data:/app/data`），请先在宿主机执行 `mkdir -p ./data && chown -R 10001:10001 ./data`（状态文件采用同目录 `.tmp` + `rename` 原子落盘，不支持单文件挂载）。
+> - 默认使用 Docker 命名卷 `sc_max_api_data` 挂载 `/app/data`。若改为宿主机目录 bind mount（如通过 `compose.override.yaml` 配置 `./data:/app/data` 与宿主机 `user: "1000:1000"`），请先确保 `./data` 目录归属与运行 UID 一致（状态文件采用同目录 `.tmp` + `rename` 原子落盘，不支持单文件挂载）。
+- 国内网络环境下，`docker-compose.yml` 默认通过 `GO_IMAGE` / `ALPINE_IMAGE` 构建参数使用 `mirror.gcr.io/library/*` 基础镜像，避免直连 Docker Hub 超时。
 
 ### 2. 启动与验证
 
@@ -93,6 +94,16 @@ export ANTHROPIC_MODEL=SCNet-Max
 ### 3. OpenAI Codex CLI（原生 `/v1/responses`）
 
 将 provider 的 `base_url` 指向 `http://127.0.0.1:10088/v1`，`wire_api = "responses"`，模型设为 `SCNet-Max`。
+
+### 4. Hermes Agent / Hermes Server（Custom Endpoint 直连）
+
+所有模型 ID 均无 `:` 前缀，Hermes 可直接接入无需额外模型名转换 shim。在 Hermes Webapp「Settings → Custom Endpoints」中添加（或写入 `providers.scnet`）：
+
+- **Name / ID**: `SCNet` / `scnet`
+- **Base URL**: `http://127.0.0.1:10088/v1`（同机部署）或内网/Tailscale `http://<host>:10088/v1`
+- **API Mode**: `chat_completions`
+- **Default Model**: `SCNet-Max`（`context_length: 262144`；开启 `discover_models: true` 自动发现 `GLM-5.3-Flash` 等全部模型）
+- **API Key**: `sk-scnet-...`（自动存入 `.env` 并以 `key_env` 引用）
 
 ---
 

@@ -8,8 +8,16 @@
 /sc-max-api-probe
 /probe
 
-# 运行期状态（含上游会话与 API Key，绝不入库）
+# 运行期状态与本机密钥文件（含上游会话与 API Key，绝不入库）
 .env
+.env.*
+!.env.example
+*.token
+*.password
+compose.override.yaml
+compose.override.yml
+docker-compose.override.yaml
+docker-compose.override.yml
 /data/
 data.json
 data.json.tmp
