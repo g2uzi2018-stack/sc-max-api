@@ -1,12 +1,12 @@
-// Command probe 是 SCNet 上游的离线诊断工具。
+// Command probe 是 SCNet 4.5.1 上游的离线诊断工具。
 //
 // 用法：
 //
-//	go run ./cmd/probe -usage                 # 登录 + 余额 + 模型目录
+//	go run ./cmd/probe -usage                 # 登录 + 免费额度 + 余额 + 模型目录
+//	go run ./cmd/probe -checkin               # 执行一次每日福利签到并打印免费额度
 //	go run ./cmd/probe -prompt "hello"        # 真实调用一次
 //	go run ./cmd/probe -prompt "hi" -stream   # 流式调用
-//	go run ./cmd/probe -token <desktopToken>  # 直接验证某个 desktopToken
-//	go run ./cmd/probe -key <apiKey>          # 直接验证某个模型 Key
+//	go run ./cmd/probe -user <u> -pass <p>    # 用账号密码直接验证无头登录
 package main
 
 import (
@@ -26,15 +26,18 @@ import (
 
 func main() {
 	var (
-		dir    = flag.String("dir", "", "scnet-client 数据目录（默认自动探测）")
-		token  = flag.String("token", "", "desktopToken（覆盖 config.json）")
-		key    = flag.String("key", "", "模型 API Key（跳过登录与创建）")
-		prompt = flag.String("prompt", "", "发送一条真实对话（留空只做只读诊断）")
-		model  = flag.String("model", scnet.DefaultModel, "模型 ID")
-		proto  = flag.String("proto", "chat", "协议：chat / responses / anthropic")
-		stream = flag.Bool("stream", false, "流式输出")
-		search = flag.String("search", "", "调用一次联网搜索")
-		usage  = flag.Bool("usage", false, "只读诊断：登录 + 余额 + 模型目录（默认行为）")
+		dir     = flag.String("dir", "", "scnet-client 数据目录（默认自动探测，支持 4.5.1 local: 密文）")
+		token   = flag.String("token", "", "desktopToken（覆盖 config.json）")
+		user    = flag.String("user", "", "SCNet 登录账号（配合 -pass 测试无头密码登录）")
+		pass    = flag.String("pass", "", "SCNet 登录密码")
+		key     = flag.String("key", "", "模型 API Key（跳过登录与创建）")
+		checkin = flag.Bool("checkin", false, "执行一次每日 3000w Token 福利签到检测")
+		prompt  = flag.String("prompt", "", "发送一条真实对话（留空只做只读诊断）")
+		model   = flag.String("model", scnet.DefaultModel, "模型 ID")
+		proto   = flag.String("proto", "chat", "协议：chat / responses / anthropic")
+		stream  = flag.Bool("stream", false, "流式输出")
+		search  = flag.String("search", "", "调用一次联网搜索")
+		usage   = flag.Bool("usage", false, "只读诊断：登录 + 免费额度 + 余额 + 模型目录（默认行为）")
 	)
 	_ = *usage
 	flag.Parse()
@@ -51,21 +54,43 @@ func main() {
 	var sess *scnet.Session
 
 	if cred.APIKey == "" {
-		desktopToken := strings.TrimSpace(*token)
-		if desktopToken == "" {
-			cfg, path, err := loadDesktopToken(*dir)
-			if err != nil {
-				fatalf("读取桌面端登录态失败: %v", err)
-			}
-			desktopToken = cfg.Token
-			fmt.Printf("桌面端配置: %s\n账号: %s (%s)\n", path, cfg.UserName, cfg.UserID)
-		}
 		var err error
-		sess, err = client.LoginToken(ctx, desktopToken)
-		if err != nil {
-			fatalf("登录失败: %v", err)
+		switch {
+		case strings.TrimSpace(*user) != "" && *pass != "":
+			sess, err = client.LoginPassword(ctx, *user, *pass)
+			if err != nil {
+				fatalf("账号密码登录失败: %v", err)
+			}
+		case strings.TrimSpace(*token) != "":
+			sess, err = client.LoginToken(ctx, *token)
+			if err != nil {
+				fatalf("desktopToken 登录失败: %v", err)
+			}
+		default:
+			acct, path, lerr := loadDesktopAccount(*dir)
+			if lerr != nil {
+				fatalf("读取桌面端登录态失败: %v", lerr)
+			}
+			fmt.Printf("桌面端配置: %s\n账号: %s (%s)\n", path, acct.UserName, acct.UserID)
+			if acct.DesktopToken != "" {
+				sess, err = client.LoginToken(ctx, acct.DesktopToken)
+			} else {
+				sess, err = client.LoginPassword(ctx, acct.AutoUsername, acct.AutoPassword)
+			}
+			if err != nil {
+				fatalf("登录失败: %v", err)
+			}
 		}
 		fmt.Printf("登录成功: %s (%s)\n", sess.UserName, sess.UserID)
+
+		if *checkin {
+			st, cerr := client.ClaimActivities(ctx, sess, false)
+			if cerr != nil {
+				fmt.Printf("每日签到失败: %v\n", cerr)
+			} else {
+				fmt.Printf("每日签到 [%s]: %s（新领 %d，已领 %d）\n", st.Status, st.Message, st.ClaimedCount, st.AlreadyCount)
+			}
+		}
 
 		probe, err := client.ProbeAccount(ctx, sess)
 		if err != nil {
@@ -158,63 +183,39 @@ func main() {
 	fmt.Printf("\n响应:\n%s\n", string(out))
 }
 
-type desktopConfig struct {
-	Token    string
-	UserName string
-	UserID   string
-}
-
-func loadDesktopToken(dir string) (desktopConfig, string, error) {
-	path, err := findConfig(dir)
-	if err != nil {
-		return desktopConfig{}, "", err
+func loadDesktopAccount(dir string) (scnet.DesktopAccount, string, error) {
+	var candidates []string
+	if strings.TrimSpace(dir) != "" {
+		candidates = append(candidates, dir)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return desktopConfig{}, path, err
+	if envDir := strings.TrimSpace(os.Getenv("SCNET2API_CLIENT_DIR")); envDir != "" {
+		candidates = append(candidates, envDir)
 	}
-	var cfg struct {
-		AccessToken string `json:"accessToken"`
-		UserInfo    struct {
-			ID       any    `json:"id"`
-			UserName string `json:"userName"`
-		} `json:"userInfo"`
-	}
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return desktopConfig{}, path, err
-	}
-	if cfg.AccessToken == "" {
-		return desktopConfig{}, path, fmt.Errorf("config.json 中没有 accessToken（请先在桌面端登录）")
-	}
-	id := ""
-	switch v := cfg.UserInfo.ID.(type) {
-	case string:
-		id = v
-	case float64:
-		id = fmt.Sprintf("%.0f", v)
-	}
-	return desktopConfig{Token: cfg.AccessToken, UserName: cfg.UserInfo.UserName, UserID: id}, path, nil
-}
-
-func findConfig(dir string) (string, error) {
-	candidates := []string{dir}
 	if appData := os.Getenv("APPDATA"); appData != "" {
 		candidates = append(candidates, filepath.Join(appData, "scnet-client"))
 	}
-	candidates = append(candidates, os.Getenv("SCNET2API_CLIENT_DIR"))
-	for _, candidate := range candidates {
-		if strings.TrimSpace(candidate) == "" {
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(home, "AppData", "Roaming", "scnet-client"),
+			filepath.Join(home, ".config", "scnet-client"),
+			filepath.Join(home, "Library", "Application Support", "scnet-client"),
+		)
+	}
+	var lastErr error
+	for _, c := range candidates {
+		accts, err := scnet.ReadDesktopAccounts(c, true)
+		if err != nil {
+			lastErr = err
 			continue
 		}
-		path := candidate
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			path = filepath.Join(candidate, "config.json")
-		}
-		if _, err := os.Stat(path); err == nil {
-			return path, nil
+		if len(accts) > 0 {
+			return accts[0], c, nil
 		}
 	}
-	return "", fmt.Errorf("未找到 scnet-client 的 config.json")
+	if lastErr != nil {
+		return scnet.DesktopAccount{}, "", lastErr
+	}
+	return scnet.DesktopAccount{}, "", fmt.Errorf("未找到 scnet-client 的 config.json")
 }
 
 func printProbe(p *scnet.Probe) {
@@ -222,10 +223,22 @@ func printProbe(p *scnet.Probe) {
 		fmt.Printf("用户: %s (%s)\n", p.User.UserName, p.User.ID)
 	}
 	if p.Balance != nil {
-		fmt.Printf("余额: %s %s · 欠费=%v · 模型服务=%v\n",
+		fmt.Printf("钱包余额: %s %s · 欠费=%v · 模型服务=%v\n",
 			p.Balance.Balance, p.Balance.Currency, p.Balance.Unpaid, p.Balance.ModelReady)
 		if p.Balance.AccountID != "" {
-			fmt.Printf("团队账号: %s / %s / %s\n", p.Balance.AccountID, p.Balance.GroupName, p.Balance.ClusterName)
+			fmt.Printf("计费账户: %s / %s (%s)\n", p.Balance.AccountID, p.Balance.GroupName, p.Balance.MemberType)
+		}
+	}
+	if p.FreeQuota != nil {
+		fmt.Printf("免费 Token 额度: 剩余 %d / 总额 %d（已用 %d）\n",
+			p.FreeQuota.TotalRemain, p.FreeQuota.TotalPurchase, p.FreeQuota.TotalUsed)
+		for _, g := range p.FreeQuota.Models {
+			onlyFree := "未知"
+			if g.OnlyFree != nil {
+				onlyFree = fmt.Sprintf("%v", *g.OnlyFree)
+			}
+			fmt.Printf("  - %s: 剩余 %d / %d · 仅免费=%s · 耗尽=%v · 到期=%s\n",
+				g.Model, g.Remain, g.Total, onlyFree, g.Exhausted, g.ExpireTime)
 		}
 	}
 }

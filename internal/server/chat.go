@@ -57,7 +57,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), upstreamBudget)
 	defer cancel()
 	resp, acct, err := s.openLLM(ctx, llmCall{
-		Proto: scnet.ProtoChat, Path: "/chat/completions", Body: body,
+		Proto: scnet.ProtoChat, Path: "/chat/completions", Model: model.ID, Body: body,
 		Group: s.requestGroup(r), PreferPaid: !model.IsFree(),
 	})
 	rl := s.newReqLog(key, acctLabel(acct), model.ID, "chat", stream, start, promptLen)

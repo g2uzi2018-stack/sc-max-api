@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -19,33 +18,35 @@ import (
 
 // adminAccount 是控制台展示用的账号视图（凭据全部打码）。
 type adminAccount struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Source      string         `json:"source"`
-	Group       string         `json:"group"`
-	Proxy       string         `json:"proxy,omitempty"`
-	Enabled     bool           `json:"enabled"`
-	Status      string         `json:"status"`
-	LastErr     string         `json:"last_err,omitempty"`
-	Failures    int            `json:"failures"`
-	LastUsed    int64          `json:"last_used"`
-	UserID      string         `json:"user_id,omitempty"`
-	UserName    string         `json:"userName,omitempty"`
-	FullName    string         `json:"full_name,omitempty"`
-	AccountID   string         `json:"account_id,omitempty"`
-	GroupID     string         `json:"group_id,omitempty"`
-	LoginMode   string         `json:"login_mode"`
-	HasToken    bool           `json:"has_token"`
-	HasPassword bool           `json:"has_password"`
-	HasSession  bool           `json:"has_session"`
-	SessionAt   int64          `json:"session_at,omitempty"`
-	APIKeyID    string         `json:"api_key_id,omitempty"`
-	APIKeyMask  string         `json:"api_key_mask,omitempty"`
-	BaseURL     string         `json:"base_url,omitempty"`
-	KeySource   string         `json:"key_source,omitempty"`
-	SearchKey   bool           `json:"has_search_key"`
-	Balance     *scnet.Balance `json:"balance,omitempty"`
-	ProbedAt    int64          `json:"probed_at,omitempty"`
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	Source      string                  `json:"source"`
+	Group       string                  `json:"group"`
+	Proxy       string                  `json:"proxy,omitempty"`
+	Enabled     bool                    `json:"enabled"`
+	Status      string                  `json:"status"`
+	LastErr     string                  `json:"last_err,omitempty"`
+	Failures    int                     `json:"failures"`
+	LastUsed    int64                   `json:"last_used"`
+	UserID      string                  `json:"user_id,omitempty"`
+	UserName    string                  `json:"userName,omitempty"`
+	FullName    string                  `json:"full_name,omitempty"`
+	AccountID   string                  `json:"account_id,omitempty"`
+	GroupID     string                  `json:"group_id,omitempty"`
+	LoginMode   string                  `json:"login_mode"`
+	HasToken    bool                    `json:"has_token"`
+	HasPassword bool                    `json:"has_password"`
+	HasSession  bool                    `json:"has_session"`
+	SessionAt   int64                   `json:"session_at,omitempty"`
+	APIKeyID    string                  `json:"api_key_id,omitempty"`
+	APIKeyMask  string                  `json:"api_key_mask,omitempty"`
+	BaseURL     string                  `json:"base_url,omitempty"`
+	KeySource   string                  `json:"key_source,omitempty"`
+	SearchKey   bool                    `json:"has_search_key"`
+	Balance     *scnet.Balance          `json:"balance,omitempty"`
+	FreeQuota   *scnet.FreeQuotaSummary `json:"free_quota,omitempty"`
+	Checkin     *scnet.CheckinStatus    `json:"checkin,omitempty"`
+	ProbedAt    int64                   `json:"probed_at,omitempty"`
 }
 
 func toAdminAccount(a *scnet.Account) adminAccount {
@@ -57,7 +58,8 @@ func toAdminAccount(a *scnet.Account) adminAccount {
 		LoginMode: loginModeOf(a),
 		HasToken:  a.DesktopToken != "", HasPassword: hasPasswordLogin(a),
 		HasSession: a.Session != nil && a.Session.Cookie != "",
-		SearchKey:  a.SearchKey != "", Balance: a.Balance, ProbedAt: a.ProbedAt,
+		SearchKey:  a.SearchKey != "", Balance: a.Balance,
+		FreeQuota: a.FreeQuota, Checkin: a.Checkin, ProbedAt: a.ProbedAt,
 	}
 	if a.Session != nil {
 		out.SessionAt = a.Session.IssuedAt
@@ -89,7 +91,7 @@ func (s *Server) handleAdminState(w http.ResponseWriter, r *http.Request) {
 		keyViews = append(keyViews, map[string]any{
 			"key": k.Key, "mask": store.MaskKey(k.Key), "name": k.Name, "group": k.Group,
 			"enabled": k.Enabled, "created_at": k.CreatedAt, "last_used": k.LastUsed,
-			"requests": k.Requests,
+			"requests": k.Requests, "tokens_in": k.TokensIn, "tokens_out": k.TokensOut,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -112,16 +114,18 @@ func (s *Server) handleAdminState(w http.ResponseWriter, r *http.Request) {
 // redactSettings 去掉管理密码明文。
 func redactSettings(in store.Settings) map[string]any {
 	return map[string]any{
-		"model_aliases":   in.ModelAliases,
-		"request_timeout": in.RequestTimeout,
-		"max_retries":     in.MaxRetries,
-		"log_keep":        in.LogKeep,
-		"cors_origin":     in.CORSOrigin,
-		"fallback_model":  in.FallbackModel,
-		"probe_minutes":   in.ProbeMinutes,
-		"session_minutes": in.SessionMinutes,
-		"search_key_name": in.SearchKeyName,
-		"has_password":    in.AdminPassword != "",
+		"model_aliases":        in.ModelAliases,
+		"request_timeout":      in.RequestTimeout,
+		"max_retries":          in.MaxRetries,
+		"log_keep":             in.LogKeep,
+		"cors_origin":          in.CORSOrigin,
+		"fallback_model":       in.FallbackModel,
+		"probe_minutes":        in.ProbeMinutes,
+		"session_minutes":      in.SessionMinutes,
+		"search_key_name":      in.SearchKeyName,
+		"disable_auto_checkin": in.DisableAutoCheckin,
+		"enforce_only_free":    in.EnforceOnlyFree,
+		"has_password":         in.AdminPassword != "",
 	}
 }
 
@@ -132,7 +136,9 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accounts := s.Store.Accounts()
-	ready, errored, owing := 0, 0, 0
+	ready, errored, owing, checkedToday := 0, 0, 0, 0
+	var freeRemain, freeTotal int64
+	today := scnet.BeijingDay(time.Now())
 	for _, a := range accounts {
 		if !a.Enabled {
 			continue
@@ -145,20 +151,30 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		if a.Balance != nil && a.Balance.Unpaid {
 			owing++
 		}
+		if a.FreeQuota != nil {
+			freeRemain += a.FreeQuota.TotalRemain
+			freeTotal += a.FreeQuota.TotalPurchase
+		}
+		if a.Checkin != nil && a.Checkin.SuccessDay == today {
+			checkedToday++
+		}
 	}
 	settings := s.Store.Settings()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"accounts":      len(accounts),
-		"ready":         ready,
-		"errored":       errored,
-		"owing":         owing,
-		"keys":          len(s.Store.Keys()),
-		"models":        len(s.catalog()),
-		"default_model": s.Store.DefaultModel(),
-		"groups":        s.Store.Groups(),
-		"stats":         s.Store.Stats(),
-		"settings":      redactSettings(settings),
-		"version":       s.Version,
+		"accounts":           len(accounts),
+		"ready":              ready,
+		"errored":            errored,
+		"owing":              owing,
+		"free_tokens_remain": freeRemain,
+		"free_tokens_total":  freeTotal,
+		"checkin_today":      checkedToday,
+		"keys":               len(s.Store.Keys()),
+		"models":             len(s.catalog()),
+		"default_model":      s.Store.DefaultModel(),
+		"groups":             s.Store.Groups(),
+		"stats":              s.Store.Stats(),
+		"settings":           redactSettings(settings),
+		"version":            s.Version,
 	})
 }
 
@@ -439,7 +455,7 @@ func (s *Server) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{
 				"key": k.Key, "mask": store.MaskKey(k.Key), "name": k.Name, "group": k.Group,
 				"enabled": k.Enabled, "created_at": k.CreatedAt, "last_used": k.LastUsed,
-				"requests": k.Requests,
+				"requests": k.Requests, "tokens_in": k.TokensIn, "tokens_out": k.TokensOut,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"keys": out})
@@ -458,7 +474,11 @@ func (s *Server) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		switch action {
 		case "", "create":
 			k := s.Store.AddKey(req.Name, req.Group)
-			_ = s.Store.Save()
+			if err := s.Store.Save(); err != nil {
+				s.Store.RemoveKey(k.Key)
+				writeErr(w, http.StatusInternalServerError, "保存密钥失败（请检查数据目录挂载权限）: "+err.Error(), "server_error")
+				return
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"key": k.Key, "name": k.Name, "group": k.Group})
 		case "enable", "disable":
 			enabled := action == "enable"
@@ -466,14 +486,20 @@ func (s *Server) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusNotFound, "密钥不存在", "invalid_request_error")
 				return
 			}
-			_ = s.Store.Save()
+			if err := s.Store.Save(); err != nil {
+				writeErr(w, http.StatusInternalServerError, "保存状态失败: "+err.Error(), "server_error")
+				return
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		case "delete":
 			if !s.Store.RemoveKey(req.Key) {
 				writeErr(w, http.StatusNotFound, "密钥不存在", "invalid_request_error")
 				return
 			}
-			_ = s.Store.Save()
+			if err := s.Store.Save(); err != nil {
+				writeErr(w, http.StatusInternalServerError, "保存状态失败: "+err.Error(), "server_error")
+				return
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		default:
 			writeErr(w, http.StatusBadRequest, "未知 action", "invalid_request_error")
@@ -521,20 +547,26 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, redactSettings(s.Store.Settings()))
 	case http.MethodPost:
 		var req struct {
-			ModelAliases   map[string]string `json:"model_aliases"`
-			RequestTimeout int               `json:"request_timeout"`
-			MaxRetries     int               `json:"max_retries"`
-			LogKeep        int               `json:"log_keep"`
-			CORSOrigin     string            `json:"cors_origin"`
-			AdminPassword  *string           `json:"admin_password"`
-			FallbackModel  string            `json:"fallback_model"`
-			ProbeMinutes   *int              `json:"probe_minutes"`
-			SessionMinutes *int              `json:"session_minutes"`
-			SearchKeyName  string            `json:"search_key_name"`
+			ModelAliases       map[string]string `json:"model_aliases"`
+			RequestTimeout     int               `json:"request_timeout"`
+			MaxRetries         int               `json:"max_retries"`
+			LogKeep            int               `json:"log_keep"`
+			CORSOrigin         string            `json:"cors_origin"`
+			AdminPassword      *string           `json:"admin_password"`
+			FallbackModel      string            `json:"fallback_model"`
+			ProbeMinutes       *int              `json:"probe_minutes"`
+			SessionMinutes     *int              `json:"session_minutes"`
+			SearchKeyName      string            `json:"search_key_name"`
+			DisableAutoCheckin *bool             `json:"disable_auto_checkin"`
+			EnforceOnlyFree    *bool             `json:"enforce_only_free"`
 		}
 		raw, _ := readBodyWithLimit(w, r)
 		if err := json.Unmarshal(raw, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "请求体解析失败", "invalid_request_error")
+			return
+		}
+		if req.AdminPassword != nil && strings.TrimSpace(*req.AdminPassword) == "" && !s.LoopbackOnly && !s.AllowInsecure {
+			writeErr(w, http.StatusBadRequest, "非回环监听模式下禁止清空管理密码", "invalid_request_error")
 			return
 		}
 		cur := s.Store.Settings()
@@ -566,15 +598,25 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		if req.SearchKeyName != "" {
 			cur.SearchKeyName = req.SearchKeyName
 		}
+		if req.DisableAutoCheckin != nil {
+			cur.DisableAutoCheckin = *req.DisableAutoCheckin
+		}
+		if req.EnforceOnlyFree != nil {
+			cur.EnforceOnlyFree = *req.EnforceOnlyFree
+		}
 		if req.AdminPassword != nil {
-			if cur.AdminPassword != *req.AdminPassword {
-				cur.AdminPassword = *req.AdminPassword
+			newPw := strings.TrimSpace(*req.AdminPassword)
+			if cur.AdminPassword != newPw {
+				cur.AdminPassword = newPw
 				// 口令变更后旧会话立即失效，前端会用新口令重新登录。
 				s.clearAdminSessions()
 			}
 		}
 		s.Store.SetSettings(cur)
-		_ = s.Store.Save()
+		if err := s.Store.Save(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "保存设置失败: "+err.Error(), "server_error")
+			return
+		}
 		writeJSON(w, http.StatusOK, redactSettings(s.Store.Settings()))
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "不支持的方法", "invalid_request_error")
@@ -691,56 +733,192 @@ func (s *Server) handleAdminSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// --- 导入桌面端登录态 ---
+// handleAdminCheckin 手动触发每日 3000w Token 签到 / 福利领取（支持单账号或全量账号）。
+func (s *Server) handleAdminCheckin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "仅支持 POST", "invalid_request_error")
+		return
+	}
+	var req struct {
+		ID       string `json:"id"`
+		ClaimAll bool   `json:"claim_all"`
+	}
+	raw, _ := readBodyWithLimit(w, r)
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &req)
+	}
+	accounts := s.Store.Accounts()
+	var targets []*scnet.Account
+	for _, a := range accounts {
+		if req.ID != "" {
+			if a.ID == req.ID {
+				targets = append(targets, a)
+			}
+			continue
+		}
+		if a.Enabled {
+			targets = append(targets, a)
+		}
+	}
+	if len(targets) == 0 {
+		writeErr(w, http.StatusNotFound, "未找到可签到的启用账号", "invalid_request_error")
+		return
+	}
 
-// clientConfig 是 scnet-client 的 config.json 子集。
-type clientConfig struct {
-	AccessToken string `json:"accessToken"`
-	UserInfo    struct {
-		ID       any    `json:"id"`
-		UserName string `json:"userName"`
-		FullName string `json:"fullName"`
-		Mobile   string `json:"mobilephoneNum"`
-		Email    string `json:"email"`
-	} `json:"userInfo"`
+	ctx, cancel := contextWithTimeout(r, 120*time.Second)
+	defer cancel()
+	var results []map[string]any
+	claimedTotal := 0
+	for _, a := range targets {
+		st, err := s.CheckinAccount(ctx, a.ID, req.ClaimAll)
+		item := map[string]any{
+			"id":      a.ID,
+			"name":    a.Name,
+			"checkin": st,
+		}
+		if err != nil {
+			item["error"] = err.Error()
+		}
+		if st != nil {
+			claimedTotal += st.ClaimedCount
+		}
+		if updated := s.Store.Account(a.ID); updated != nil {
+			item["account"] = toAdminAccount(updated)
+		}
+		results = append(results, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"claimed_total": claimedTotal,
+		"results":       results,
+	})
 }
 
-// ImportDesktop 读取桌面端 config.json 里的 accessToken 并登记为账号。
+// handleAdminQuotaPolicy 设置指定账号各模型的“仅使用免费额度”开关（防现金扣费保护）。
+func (s *Server) handleAdminQuotaPolicy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "仅支持 POST", "invalid_request_error")
+		return
+	}
+	var req struct {
+		ID      string   `json:"id"`
+		Models  []string `json:"models"`
+		Enabled bool     `json:"enabled"`
+	}
+	raw, _ := readBodyWithLimit(w, r)
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求体解析失败", "invalid_request_error")
+		return
+	}
+	if strings.TrimSpace(req.ID) == "" {
+		writeErr(w, http.StatusBadRequest, "缺少账号 id", "invalid_request_error")
+		return
+	}
+	acct := s.Store.Account(req.ID)
+	if acct == nil {
+		writeErr(w, http.StatusNotFound, "账号不存在", "invalid_request_error")
+		return
+	}
+
+	ctx, cancel := contextWithTimeout(r, 60*time.Second)
+	defer cancel()
+	acct, err := s.ensureSession(ctx, acct, false)
+	if err != nil || acct == nil || acct.Session == nil {
+		if err == nil {
+			err = errors.New("账号会话不可用")
+		}
+		writeErr(w, http.StatusBadGateway, err.Error(), "upstream_error")
+		return
+	}
+	client := s.Up.ForProxy(acct.Proxy)
+	accountID := strings.TrimSpace(acct.AccountID)
+	if accountID == "" {
+		cu, cuErr := client.ResolveBillingAccount(ctx, acct.Session, false)
+		if cuErr != nil {
+			writeErr(w, http.StatusBadGateway, cuErr.Error(), "upstream_error")
+			return
+		}
+		accountID = cu.AccountID
+	}
+
+	models := req.Models
+	if len(models) == 0 {
+		if acct.FreeQuota != nil {
+			for _, g := range acct.FreeQuota.Models {
+				if g.Model != "" {
+					models = append(models, g.Model)
+				}
+			}
+		}
+		if len(models) == 0 {
+			models = []string{scnet.DefaultModel}
+		}
+	}
+	if err := client.SetOnlyFreePolicy(ctx, acct.Session, accountID, models, req.Enabled); err != nil {
+		writeErr(w, http.StatusBadGateway, "更新仅用免费额度策略失败: "+err.Error(), "upstream_error")
+		return
+	}
+	s.probeAccount(ctx, req.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"account": toAdminAccount(s.Store.Account(req.ID)),
+	})
+}
+
+// --- 导入桌面端登录态（兼容 SCNet 4.5.1 local: AES-256-GCM 与 4.1.0 明文） ---
+
+// ImportDesktop 读取桌面端 config.json 中的全部已登录账号（desktopActiveSession + desktopManagedAccounts）并登记入池。
 func (s *Server) ImportDesktop(dir string) ([]string, error) {
 	paths := candidateClientDirs(dir)
 	if len(paths) == 0 {
 		return nil, errors.New("未找到 scnet-client 数据目录，请手动指定路径")
 	}
+	includePw := s.Store.MasterKeySet()
 	var lastErr error
 	for _, path := range paths {
-		cfg, err := readClientConfig(path)
+		desktopAccts, err := scnet.ReadDesktopAccounts(path, includePw)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		if strings.TrimSpace(cfg.AccessToken) == "" {
-			lastErr = errors.New("config.json 中没有 accessToken（请先在桌面端登录）")
-			continue
+		var added []string
+		for _, da := range desktopAccts {
+			name := firstNonEmpty(
+				prefixIfNonEmpty("desktop-", da.UserName),
+				prefixIfNonEmpty("desktop-", da.AutoUsername),
+				"desktop-"+scnet.ShortHash(firstNonEmpty(da.DesktopToken, da.UserID)),
+			)
+			acct := &scnet.Account{
+				ID:           scnet.NewID("acct"),
+				Name:         name,
+				Source:       "desktop",
+				DesktopToken: da.DesktopToken,
+				Username:     da.AutoUsername,
+				Password:     da.AutoPassword,
+				UserID:       da.UserID,
+				UserName:     da.UserName,
+				FullName:     da.FullName,
+				Enabled:      true,
+				Status:       "unknown",
+			}
+			if s.Store.UpsertAccount(acct) {
+				added = append(added, acct.ID)
+			}
 		}
-		acct := &scnet.Account{
-			ID:           scnet.NewID("acct"),
-			Name:         firstNonEmpty("desktop-"+cfg.UserInfo.UserName, "desktop-"+scnet.ShortHash(cfg.AccessToken)),
-			Source:       "desktop",
-			DesktopToken: cfg.AccessToken,
-			UserID:       stringID(cfg.UserInfo.ID),
-			UserName:     cfg.UserInfo.UserName,
-			FullName:     cfg.UserInfo.FullName,
-			Enabled:      true,
-			Status:       "unknown",
+		if err := s.Store.Save(); err != nil {
+			return nil, fmt.Errorf("保存导入账号失败: %w", err)
 		}
-		isNew := s.Store.UpsertAccount(acct)
-		_ = s.Store.Save()
-		if isNew {
-			return []string{acct.ID}, nil
-		}
-		return nil, nil
+		return added, nil
 	}
 	return nil, lastErr
+}
+
+func prefixIfNonEmpty(prefix, s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return prefix + s
 }
 
 // candidateClientDirs 生成候选的桌面端数据目录。
@@ -769,36 +947,4 @@ func candidateClientDirs(dir string) []string {
 		add(filepath.Join(home, "Library", "Application Support", "scnet-client"))
 	}
 	return out
-}
-
-// readClientConfig 读取并解析 config.json。
-func readClientConfig(dir string) (*clientConfig, error) {
-	path := dir
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
-		path = filepath.Join(dir, "config.json")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 32<<20))
-	if err != nil {
-		return nil, err
-	}
-	var cfg clientConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("%s 解析失败: %w", path, err)
-	}
-	return &cfg, nil
-}
-
-func stringID(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case float64:
-		return fmt.Sprintf("%.0f", t)
-	}
-	return ""
 }

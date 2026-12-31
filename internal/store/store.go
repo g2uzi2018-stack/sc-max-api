@@ -24,6 +24,8 @@ type APIKey struct {
 	CreatedAt int64  `json:"created_at"`
 	LastUsed  int64  `json:"last_used"`
 	Requests  int64  `json:"requests"`
+	TokensIn  int64  `json:"tokens_in,omitempty"`
+	TokensOut int64  `json:"tokens_out,omitempty"`
 }
 
 // Settings 是运行期可调参数。
@@ -41,6 +43,10 @@ type Settings struct {
 	SessionMinutes int `json:"session_minutes"`
 	// SearchKeyName 是联网搜索 MCP Key 的名称。
 	SearchKeyName string `json:"search_key_name"`
+	// DisableAutoCheckin 为 true 时关闭后台每日自动签到领福利（零值 false 默认开启）。
+	DisableAutoCheckin bool `json:"disable_auto_checkin,omitempty"`
+	// EnforceOnlyFree 为 true 时在探测 / 签到后自动为有免费额度的模型开启上游“仅使用免费额度”保护。
+	EnforceOnlyFree bool `json:"enforce_only_free,omitempty"`
 }
 
 // LogEntry 是一条请求日志（只记元信息，不落对话内容）。
@@ -179,15 +185,24 @@ func (s *Store) AccountByUser(userID string) *scnet.Account {
 }
 
 // UpsertAccount 新增或合并账号，返回是否为新账号。
+//
+// 去重条件同时覆盖 ID、UserID、Username（不区分大小写）、DesktopToken 与 APIKey 指纹，
+// 防止容器通过 SCNET_USERNAME / SCNET_DESKTOP_TOKEN 重启引导时重复创建同一个账号。
 func (s *Store) UpsertAccount(a *scnet.Account) bool {
 	if a == nil {
 		return false
 	}
+	a.Username = strings.TrimSpace(a.Username)
+	a.DesktopToken = strings.TrimSpace(a.DesktopToken)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, ex := range s.st.Accounts {
-		if ex.ID == a.ID || (a.UserID != "" && ex.UserID == a.UserID) ||
-			(a.APIKey != nil && a.APIKey.APIKey != "" && ex.KeyID() == a.KeyID()) {
+		if sameAccountIdentity(ex, a) {
+			if a.DesktopToken != "" && ex.DesktopToken != "" && a.DesktopToken != ex.DesktopToken {
+				// 桌面令牌已更新，丢弃旧会话以触发使用新令牌重登。
+				ex = ex.Clone()
+				ex.Session = nil
+			}
 			a.MergeFrom(ex)
 			s.st.Accounts[i] = a
 			return false
@@ -198,6 +213,28 @@ func (s *Store) UpsertAccount(a *scnet.Account) bool {
 	}
 	s.st.Accounts = append(s.st.Accounts, a)
 	return true
+}
+
+func sameAccountIdentity(ex, a *scnet.Account) bool {
+	if ex == nil || a == nil {
+		return false
+	}
+	if a.ID != "" && ex.ID == a.ID {
+		return true
+	}
+	if a.UserID != "" && ex.UserID == a.UserID {
+		return true
+	}
+	if a.Username != "" && ex.Username != "" && strings.EqualFold(ex.Username, a.Username) {
+		return true
+	}
+	if a.DesktopToken != "" && ex.DesktopToken != "" && ex.DesktopToken == a.DesktopToken {
+		return true
+	}
+	if a.APIKey != nil && a.APIKey.APIKey != "" && ex.KeyID() == a.KeyID() {
+		return true
+	}
+	return false
 }
 
 // UpdateAccount 在锁内修改账号。
@@ -228,16 +265,55 @@ func (s *Store) RemoveAccount(id string) bool {
 
 // NextAccountGroup 按分组选一个账号（快照），无可用账号返回 nil。
 //
-// preferPaid 为 true 时跳过已知欠费 / 零余额账号（付费模型场景）。
+// preferPaid 为 true 时跳过已知欠费 / 零余额且无免费额度的账号。
 func (s *Store) NextAccountGroup(group string, preferPaid bool) *scnet.Account {
+	return s.NextAccountForModel(group, "", preferPaid, nil)
+}
+
+// NextAccountForModel 按分组、目标模型免费额度及请求内已尝试排除集选出一个账号快照。
+func (s *Store) NextAccountForModel(group, model string, preferPaid bool, exclude map[string]bool) *scnet.Account {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a := s.sched.Pick(s.st.Accounts, group, preferPaid)
+	a := s.sched.PickFor(s.st.Accounts, pool.PickRequest{
+		Group:      group,
+		Model:      model,
+		PreferPaid: preferPaid,
+		Exclude:    exclude,
+		Now:        time.Now(),
+	})
 	if a == nil {
 		return nil
 	}
 	a.LastUsed = time.Now().Unix()
 	return a.Clone()
+}
+
+// CooldownAccount 将账号置入短期冷却（429 限流）。
+func (s *Store) CooldownAccount(id string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sched.CooldownAccount(id, d)
+}
+
+// CooldownModel 将账号在特定模型上置入短期冷却（434 模型免费额度耗尽）。
+func (s *Store) CooldownModel(id, model string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sched.CooldownModel(id, model, d)
+}
+
+// ClearAccountCooldowns 清除指定账号的全部冷却状态。
+func (s *Store) ClearAccountCooldowns(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sched.ClearAccountCooldowns(id)
+}
+
+// ClearModelCooldown 清除指定账号在特定模型上的冷却状态。
+func (s *Store) ClearModelCooldown(id, model string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sched.ClearModelCooldown(id, model)
 }
 
 // MarkAccountResult 记录一次上游调用的成败（只改运行态）。
@@ -325,18 +401,24 @@ func (s *Store) Keys() []*APIKey {
 
 // ValidKey 校验密钥是否有效。
 func (s *Store) ValidKey(key string) bool {
+	return s.LookupValidKey(key) != nil
+}
+
+// LookupValidKey 原子查找并返回已启用的密钥快照（避免鉴权与读取分组之间的并发竞态）。
+func (s *Store) LookupValidKey(key string) *APIKey {
 	key = strings.TrimSpace(key)
 	if key == "" {
-		return false
+		return nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, k := range s.st.Keys {
 		if k.Key == key && k.Enabled {
-			return true
+			cp := *k
+			return &cp
 		}
 	}
-	return false
+	return nil
 }
 
 // KeyGroup 返回密钥绑定的分组（空串表示全部分组）。
@@ -426,6 +508,26 @@ func (s *Store) TouchKey(key string) {
 		if k.Key == key {
 			k.LastUsed = time.Now().Unix()
 			k.Requests++
+			return
+		}
+	}
+}
+
+// RecordKeyTokens 累加指定网关密钥消耗的输入/输出 Token 数。
+func (s *Store) RecordKeyTokens(key string, tokensIn, tokensOut int) {
+	if key == "" || (tokensIn <= 0 && tokensOut <= 0) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.st.Keys {
+		if k.Key == key {
+			if tokensIn > 0 {
+				k.TokensIn += int64(tokensIn)
+			}
+			if tokensOut > 0 {
+				k.TokensOut += int64(tokensOut)
+			}
 			return
 		}
 	}

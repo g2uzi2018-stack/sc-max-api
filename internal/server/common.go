@@ -177,6 +177,9 @@ func (s *Server) ensureCredential(ctx context.Context, acct *scnet.Account, forc
 	defer unlock()
 
 	cur = s.Store.Account(acct.ID)
+	if cur == nil {
+		return nil, errNoAccount()
+	}
 	if !force && cur.APIKey != nil && cur.APIKey.APIKey != "" {
 		return cur, nil
 	}
@@ -201,35 +204,74 @@ func (s *Server) ensureCredential(ctx context.Context, acct *scnet.Account, forc
 	return s.Store.Account(cur.ID), nil
 }
 
-// probeAccount 同步探测账号（调用方已持有账号锁时不要调用，以免死锁）。
+// probeAccount 同步探测账号（调用方已持有账号锁时应改调 probeAccountLocked，以免死锁）。
 func (s *Server) probeAccount(ctx context.Context, id string) {
 	acct := s.Store.Account(id)
-	if acct == nil || acct.Session == nil {
+	if acct == nil || (acct.Session == nil && strings.TrimSpace(acct.DesktopToken) == "" && !hasPasswordLogin(acct)) {
 		return
 	}
 	unlock := s.lockAccount(id)
 	defer unlock()
+	s.probeAccountLocked(ctx, id)
+}
 
+// probeAccountLocked 在已持有账号锁的前提下同步刷新账号资料、余额与免费 Token 额度。
+func (s *Server) probeAccountLocked(ctx context.Context, id string) {
 	cur := s.Store.Account(id)
-	if cur == nil || cur.Session == nil {
+	if cur == nil {
 		return
 	}
 	cur, err := s.ensureSessionLocked(ctx, cur)
-	if err != nil {
-		// 之前这里是静默失败：上游抖动时余额一栏一直不刷新，排障全靠猜。
-		log.Printf("账号 %s 探测失败（会话不可用）: %v", firstNonEmpty(cur.Name, cur.UserName, cur.ID), err)
+	if err != nil || cur == nil || cur.Session == nil || cur.Session.Cookie == "" {
+		if err != nil {
+			log.Printf("账号 %s 探测失败（会话不可用）: %v", firstNonEmpty(cur.Name, cur.UserName, id), err)
+		}
 		return
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
-	p, err := s.Up.ForProxy(cur.Proxy).ProbeAccount(probeCtx, cur.Session)
+	client := s.Up.ForProxy(cur.Proxy)
+	p, err := client.ProbeAccount(probeCtx, cur.Session)
 	if err != nil {
 		log.Printf("账号 %s 探测失败: %v", firstNonEmpty(cur.Name, cur.UserName, cur.ID), err)
 		return
 	}
+
+	// 若开启了全局“强制仅用免费额度”，为所有尚未开启开关的免费额度模型自动同步上游保护开关。
+	if s.Store.Settings().EnforceOnlyFree && p.FreeQuota != nil && p.Cluster != nil && p.Cluster.AccountID != "" {
+		var needEnable []string
+		for _, g := range p.FreeQuota.Models {
+			if g.Model != "" && (g.OnlyFree == nil || !*g.OnlyFree) {
+				needEnable = append(needEnable, g.Model)
+			}
+		}
+		if len(needEnable) > 0 {
+			if perr := client.SetOnlyFreePolicy(probeCtx, cur.Session, p.Cluster.AccountID, needEnable, true); perr == nil {
+				for i := range p.FreeQuota.Models {
+					en := true
+					p.FreeQuota.Models[i].OnlyFree = &en
+				}
+			} else {
+				log.Printf("账号 %s 自动开启仅用免费额度失败: %v", firstNonEmpty(cur.Name, cur.UserName, cur.ID), perr)
+			}
+		}
+	}
+
+	now := time.Now()
+	if p.FreeQuota != nil {
+		for _, g := range p.FreeQuota.Models {
+			if !g.Exhausted && g.Remain > 0 && g.Active(now) {
+				s.Store.ClearModelCooldown(id, g.Model)
+			}
+		}
+	}
+
 	s.Store.UpdateAccount(id, func(a *scnet.Account) {
 		a.User = p.User
 		a.Balance = p.Balance
+		if p.FreeQuota != nil {
+			a.FreeQuota = p.FreeQuota
+		}
 		a.ProbedAt = p.CheckedAt
 		if p.Cluster != nil {
 			a.AccountID = firstNonEmpty(p.Cluster.AccountID, a.AccountID)
@@ -243,6 +285,88 @@ func (s *Server) probeAccount(ctx context.Context, id string) {
 		}
 	})
 	_ = s.Store.Save()
+}
+
+// NeedsAutoCheckin 报告账号在 now 时刻是否需要执行自动每日福利签到。
+func NeedsAutoCheckin(a *scnet.Account, now time.Time) bool {
+	if a == nil || !a.Enabled {
+		return false
+	}
+	hasSessionSource := strings.TrimSpace(a.DesktopToken) != "" || hasPasswordLogin(a) ||
+		(a.Session != nil && a.Session.Cookie != "" && a.Session.AccessJWT != "")
+	if !hasSessionSource {
+		return false
+	}
+	today := scnet.BeijingDay(now)
+	if a.Checkin == nil {
+		return true
+	}
+	if a.Checkin.SuccessDay == today {
+		return false
+	}
+	// 当天暂无生效活动时每小时复查一次（兼容零点后稍晚才上架的新一期活动，同时避免每 10 分钟高频刷接口）。
+	if a.Checkin.Day == today && a.Checkin.Status == "no_activity" && now.Unix()-a.Checkin.CheckedAt < 3600 {
+		return false
+	}
+	return true
+}
+
+// CheckinAccount 为单个账号执行每日福利签到，成功后自动清理冷却并刷新免费 Token 额度。
+func (s *Server) CheckinAccount(ctx context.Context, id string, claimAll bool) (*scnet.CheckinStatus, error) {
+	acct := s.Store.Account(id)
+	if acct == nil {
+		return nil, errNoAccount()
+	}
+	unlock := s.lockAccount(id)
+	defer unlock()
+
+	cur := s.Store.Account(id)
+	if cur == nil {
+		return nil, errNoAccount()
+	}
+	cur, err := s.ensureSessionLocked(ctx, cur)
+	if err != nil || cur == nil || cur.Session == nil || cur.Session.Cookie == "" || cur.Session.AccessJWT == "" {
+		if err == nil {
+			err = errors.New("账号缺少有效平台会话（请配置账号密码或 desktopToken）")
+		}
+		st := &scnet.CheckinStatus{
+			Day:       scnet.BeijingDay(time.Now()),
+			Status:    "error",
+			CheckedAt: time.Now().Unix(),
+			Message:   err.Error(),
+		}
+		s.Store.UpdateAccount(id, func(a *scnet.Account) { a.Checkin = st })
+		_ = s.Store.Save()
+		return st, err
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	client := s.Up.ForProxy(cur.Proxy)
+	st, claimErr := client.ClaimActivities(cctx, cur.Session, claimAll)
+	if claimErr != nil {
+		var he *scnet.HTTPError
+		if errors.As(claimErr, &he) && he.AuthFailed() && (strings.TrimSpace(cur.DesktopToken) != "" || hasPasswordLogin(cur)) {
+			if sess, lerr := s.loginAccount(cctx, cur); lerr == nil {
+				s.applySession(cur.ID, sess)
+				cur = s.Store.Account(cur.ID)
+				if cur != nil && cur.Session != nil {
+					st, claimErr = client.ClaimActivities(cctx, cur.Session, claimAll)
+				}
+			}
+		}
+	}
+
+	s.Store.UpdateAccount(id, func(a *scnet.Account) {
+		a.Checkin = st
+	})
+	_ = s.Store.Save()
+
+	if st != nil && st.ClaimedCount > 0 {
+		s.Store.ClearAccountCooldowns(id)
+		s.probeAccountLocked(ctx, id)
+	}
+	return st, claimErr
 }
 
 // ensureSessionLocked 在已持有账号锁的情况下刷新会话。
@@ -263,7 +387,7 @@ func (s *Server) ensureSessionLocked(ctx context.Context, cur *scnet.Account) (*
 
 // probeAsync 异步探测账号（带去重与并发上限）。
 func (s *Server) probeAsync(acct *scnet.Account) {
-	if acct == nil || acct.ID == "" || acct.Session == nil {
+	if acct == nil || acct.ID == "" || (acct.Session == nil && strings.TrimSpace(acct.DesktopToken) == "" && !hasPasswordLogin(acct)) {
 		return
 	}
 	s.probeMu.Lock()
@@ -327,13 +451,14 @@ func (b *releaseBody) Close() error {
 type llmCall struct {
 	Proto      scnet.Protocol
 	Path       string
+	Model      string
 	Body       []byte
 	Header     http.Header
 	Group      string
 	PreferPaid bool
 }
 
-// openLLM 选择账号、刷新凭据并调用上游，失败时换号重试。
+// openLLM 选择账号、刷新凭据并调用上游，失败时按错误类别（401/434/429/402/5xx）换号重试。
 func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *scnet.Account, error) {
 	accounts := s.Store.Accounts()
 	if len(accounts) == 0 {
@@ -344,6 +469,9 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 	if maxTries <= 0 {
 		maxTries = 3
 	}
+	if maxTries < len(accounts) {
+		maxTries = len(accounts)
+	}
 	if maxTries > len(accounts)+2 {
 		maxTries = len(accounts) + 2
 	}
@@ -352,27 +480,32 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 		lastErr   error
 		used      *scnet.Account
 		refreshed = map[string]bool{}
+		tried     = map[string]bool{}
+		busySeen  bool
 	)
 	for i := 0; i < maxTries; i++ {
-		acct := s.Store.NextAccountGroup(call.Group, call.PreferPaid)
+		acct := s.Store.NextAccountForModel(call.Group, call.Model, call.PreferPaid, tried)
 		if acct == nil {
 			break
 		}
 		used = acct
 		if !s.acquireAccount(acct.ID) {
-			lastErr = errors.New("账号并发已满，请稍后重试")
+			tried[acct.ID] = true
+			busySeen = true
 			continue
 		}
 
 		prepared, err := s.ensureCredential(ctx, acct, false)
 		if err != nil {
 			s.releaseAccount(acct.ID)
+			tried[acct.ID] = true
 			lastErr = err
 			s.Store.MarkAccountResult(acct.ID, false, err.Error())
 			continue
 		}
 		if prepared == nil || prepared.APIKey == nil {
 			s.releaseAccount(acct.ID)
+			tried[acct.ID] = true
 			lastErr = errNoAccount()
 			continue
 		}
@@ -380,6 +513,7 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 		resp, err := s.callUpstream(ctx, prepared, call)
 		if err != nil {
 			s.releaseAccount(acct.ID)
+			tried[acct.ID] = true
 			lastErr = err
 			s.Store.MarkAccountResult(acct.ID, false, err.Error())
 			if ctx.Err() != nil {
@@ -393,17 +527,19 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 			return resp, prepared, nil
 		}
 
+		retryAfter := scnet.RetryAfter(resp, 0)
 		payload, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		_ = resp.Body.Close()
 		s.releaseAccount(acct.ID)
 		if readErr != nil {
+			tried[acct.ID] = true
 			lastErr = readErr
 			s.Store.MarkAccountResult(acct.ID, false, readErr.Error())
 			continue
 		}
-		httpErr := &scnet.HTTPError{Op: "上游推理", Status: resp.StatusCode, Body: payload}
+		httpErr := &scnet.HTTPError{Op: "上游推理", Status: resp.StatusCode, Body: payload, RetryAfter: retryAfter}
 
-		// 鉴权失败：强制重建 Key 后重试一次同一个账号。
+		// 鉴权失败：强制重建 Key 后重试一次同一个账号（暂不加入 tried）。
 		if httpErr.AuthFailed() && !refreshed[acct.ID] {
 			refreshed[acct.ID] = true
 			lastErr = httpErr
@@ -412,10 +548,27 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 				continue
 			}
 		}
-		// 余额不足：换下一个账号（可能仍有免费账号 / 有余额的账号）。
+		tried[acct.ID] = true
+
+		// 1) 模型免费额度耗尽（HTTP 434）：仅冷却当前账号的当前模型，不累加账号全局失败计数，也不标欠费。
+		if httpErr.FreeQuotaExhausted() {
+			lastErr = httpErr
+			s.Store.CooldownModel(acct.ID, call.Model, 10*time.Minute)
+			continue
+		}
+		// 2) 上游速率限制（HTTP 429）：按 Retry-After 短期冷却账号并换号，不污染全局失败计数。
+		if httpErr.RateLimited() {
+			lastErr = httpErr
+			wait := httpErr.RetryAfter
+			if wait <= 0 {
+				wait = 30 * time.Second
+			}
+			s.Store.CooldownAccount(acct.ID, wait)
+			continue
+		}
+		// 3) 现金余额不足（HTTP 402）：标记现金欠费并换下一个账号。
 		if httpErr.BalanceExhausted() {
 			lastErr = httpErr
-			s.Store.MarkAccountResult(acct.ID, false, "余额不足")
 			s.Store.UpdateAccount(acct.ID, func(a *scnet.Account) {
 				if a.Balance == nil {
 					a.Balance = &scnet.Balance{Currency: "CNY"}
@@ -427,7 +580,7 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 			_ = s.Store.Save()
 			continue
 		}
-		// 请求本身的问题：直接回传，不浪费其他账号。
+		// 4) 请求体自身错误（400/404 等）：直接原样回传，不浪费其他账号。
 		if !httpErr.Retryable() {
 			return nil, prepared, httpErr
 		}
@@ -438,6 +591,14 @@ func (s *Server) openLLM(ctx context.Context, call llmCall) (*http.Response, *sc
 		}
 	}
 	if lastErr == nil {
+		if busySeen {
+			return nil, used, &scnet.HTTPError{
+				Op:         "网关并发限流",
+				Status:     http.StatusTooManyRequests,
+				Body:       []byte(`{"error":{"message":"所有可用账号并发已满，请稍后重试","type":"rate_limit_error"}}`),
+				RetryAfter: 2 * time.Second,
+			}
+		}
 		lastErr = errors.New("全部账号均不可用")
 	}
 	return nil, used, lastErr
@@ -460,6 +621,9 @@ func (s *Server) callUpstream(ctx context.Context, acct *scnet.Account, call llm
 func writeUpstreamErr(w http.ResponseWriter, err error) {
 	var he *scnet.HTTPError
 	if errors.As(err, &he) {
+		if he.RetryAfter > 0 {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", max(1, int(he.RetryAfter.Seconds()))))
+		}
 		if json.Valid(he.Body) && len(he.Body) > 0 {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(he.Status)
@@ -491,13 +655,16 @@ func writeAnthropicErr(w http.ResponseWriter, status int, typ, msg string) {
 func writeAnthropicUpstreamErr(w http.ResponseWriter, err error) {
 	var he *scnet.HTTPError
 	if errors.As(err, &he) {
+		if he.RetryAfter > 0 {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", max(1, int(he.RetryAfter.Seconds()))))
+		}
 		typ := "api_error"
 		switch he.Status {
 		case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
 			typ = "invalid_request_error"
 		case http.StatusUnauthorized, http.StatusForbidden:
 			typ = "authentication_error"
-		case http.StatusTooManyRequests:
+		case http.StatusTooManyRequests, scnet.StatusFreeQuotaExhausted, http.StatusPaymentRequired:
 			typ = "rate_limit_error"
 		}
 		writeAnthropicErr(w, he.Status, typ, he.Error())
@@ -512,6 +679,7 @@ func writeAnthropicUpstreamErr(w http.ResponseWriter, err error) {
 // reqLog 汇总一次请求的日志与统计。
 type reqLog struct {
 	s         *Server
+	rawKey    string
 	key       string
 	account   string
 	model     string
@@ -522,19 +690,23 @@ type reqLog struct {
 }
 
 func (s *Server) newReqLog(key, account, model, endpoint string, stream bool, start time.Time, promptLen int) *reqLog {
-	if key != "" {
-		s.Store.TouchKey(key)
+	rawKey := key
+	if rawKey != "" {
+		s.Store.TouchKey(rawKey)
 	}
 	if key != "" {
 		key = scnet.Mask(key)
 	}
-	return &reqLog{s: s, key: key, account: account, model: model, endpoint: endpoint,
+	return &reqLog{s: s, rawKey: rawKey, key: key, account: account, model: model, endpoint: endpoint,
 		stream: stream, start: start, promptLen: promptLen}
 }
 
 func (rl *reqLog) done(status, outLen, tokensIn, tokensOut int, err error) {
 	if rl == nil || rl.s == nil {
 		return
+	}
+	if rl.rawKey != "" && (tokensIn > 0 || tokensOut > 0) {
+		rl.s.Store.RecordKeyTokens(rl.rawKey, tokensIn, tokensOut)
 	}
 	e := storeLogEntry(rl, status, outLen, tokensIn, tokensOut, err)
 	rl.s.Store.AppendLog(e)
@@ -577,9 +749,9 @@ func trimLogErr(msg string) string {
 	return msg
 }
 
-// PrepareAccount 完成一次完整的账号准备：登录 → 取模型 Key → 探测余额。
+// PrepareAccount 完成一次完整的账号准备：登录 → 取模型 Key → （按需）每日签到 → 探测余额与免费额度。
 //
-// 供 main（启动 / -import）与控制台「刷新」复用。
+// 供 main（启动 / -import）与控制台「添加 / 刷新」复用。
 func (s *Server) PrepareAccount(ctx context.Context, id string) error {
 	acct := s.Store.Account(id)
 	if acct == nil {
@@ -590,6 +762,13 @@ func (s *Server) PrepareAccount(ctx context.Context, id string) error {
 	}
 	if _, err := s.ensureCredential(ctx, s.Store.Account(id), true); err != nil {
 		return err
+	}
+	if !s.Store.Settings().DisableAutoCheckin && NeedsAutoCheckin(s.Store.Account(id), time.Now()) {
+		if st, err := s.CheckinAccount(ctx, id, false); err != nil {
+			log.Printf("账号 %s 自动签到提示: %v", firstNonEmpty(acct.Name, acct.UserName, id), err)
+		} else if st != nil && st.ClaimedCount > 0 {
+			log.Printf("账号 %s 每日福利自动领取成功（%s）", firstNonEmpty(acct.Name, acct.UserName, id), st.Message)
+		}
 	}
 	s.probeAccount(ctx, id)
 	cur := s.Store.Account(id)

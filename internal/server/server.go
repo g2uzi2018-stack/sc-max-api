@@ -22,6 +22,10 @@ type Server struct {
 	Version string
 	// ClientDir 是桌面端数据目录（导入登录态用）。
 	ClientDir string
+	// LoopbackOnly 标记网关是否仅监听本机回环地址（决定无 Key 时是否允许本机免鉴权自举，以及是否允许清空管理密码）。
+	LoopbackOnly bool
+	// AllowInsecure 对应启动参数 -allow-insecure。
+	AllowInsecure bool
 
 	refreshMu sync.Mutex
 
@@ -52,7 +56,7 @@ type Server struct {
 }
 
 // accountConcurrency 是单账号并发上限。
-const accountConcurrency = 4
+const accountConcurrency = 8
 
 // probeWorkers 是全局在途探测上限。
 const probeWorkers = 4
@@ -62,6 +66,7 @@ func New(st *store.Store) *Server {
 	return &Server{
 		Store:              st,
 		Up:                 scnet.NewClient(),
+		LoopbackOnly:       true,
 		inflight:           map[string]int{},
 		accountLocks:       map[string]*sync.Mutex{},
 		probing:            map[string]struct{}{},
@@ -96,9 +101,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/scnet/web_search", s.withAuth(s.handleWebSearch))
 	mux.HandleFunc("/v1/scnet/balance", s.withAuth(s.handleBalance))
 	mux.HandleFunc("/v1/scnet/usage", s.withAuth(s.handleUsage))
+	mux.HandleFunc("/v1/scnet/quota", s.withAuth(s.handleQuota))
 	mux.HandleFunc("/v1/web_search", s.withAuth(s.handleWebSearch))
 	mux.HandleFunc("/v1/balance", s.withAuth(s.handleBalance))
 	mux.HandleFunc("/v1/usage", s.withAuth(s.handleUsage))
+	mux.HandleFunc("/v1/quota", s.withAuth(s.handleQuota))
 
 	// 控制台登录 / 退出：登录用于把管理密码换成 HttpOnly 会话 Cookie。
 	// 这两个端点自身不受 withAdminAuth 保护（登录时还没有会话）。
@@ -110,6 +117,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/admin/api/overview", s.withAdminAuth(s.handleAdminOverview))
 	mux.HandleFunc("/admin/api/accounts", s.withAdminAuth(s.handleAdminAccounts))
 	mux.HandleFunc("/admin/api/accounts/probe", s.withAdminAuth(s.handleAdminProbe))
+	mux.HandleFunc("/admin/api/checkin", s.withAdminAuth(s.handleAdminCheckin))
+	mux.HandleFunc("/admin/api/quota/policy", s.withAdminAuth(s.handleAdminQuotaPolicy))
 	mux.HandleFunc("/admin/api/keys", s.withAdminAuth(s.handleAdminKeys))
 	mux.HandleFunc("/admin/api/logs", s.withAdminAuth(s.handleAdminLogs))
 	mux.HandleFunc("/admin/api/stats", s.withAdminAuth(s.handleAdminStats))
@@ -185,8 +194,11 @@ func (s *Server) resolveModel(name string) scnet.Model {
 	return registry.Resolve(s.catalog(), settings.ModelAliases, name, firstNonEmpty(fallback, s.Store.DefaultModel()))
 }
 
-// requestGroup 返回调用方密钥绑定的分组。
+// requestGroup 返回调用方已鉴权密钥快照绑定的分组。
 func (s *Server) requestGroup(r *http.Request) string {
+	if ak := authedKeyFrom(r); ak != nil {
+		return strings.TrimSpace(ak.Group)
+	}
 	return s.Store.KeyGroup(extractKey(r))
 }
 
@@ -203,8 +215,10 @@ func firstNonEmpty(values ...string) string {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	accts := s.Store.Accounts()
-	ok, fresh, due := 0, 0, 0
+	ok, fresh, due, checkedToday := 0, 0, 0, 0
+	var freeRemain int64
 	now := time.Now()
+	today := scnet.BeijingDay(now)
 	for _, a := range accts {
 		if a.Enabled && a.Status != "error" {
 			ok++
@@ -217,16 +231,24 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			now.Sub(time.Unix(a.Balance.CheckedAt, 0)) > 15*time.Minute {
 			due++
 		}
+		if a.Enabled && a.FreeQuota != nil && a.FreeQuota.TotalRemain > 0 {
+			freeRemain += a.FreeQuota.TotalRemain
+		}
+		if a.Enabled && a.Checkin != nil && a.Checkin.SuccessDay == today {
+			checkedToday++
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":        "ok",
-		"accounts":      len(accts),
-		"ready":         ok,
-		"quota_fresh":   fresh,
-		"quota_due":     due,
-		"models":        len(s.catalog()),
-		"default_model": s.Store.DefaultModel(),
-		"version":       s.Version,
+		"status":             "ok",
+		"accounts":           len(accts),
+		"ready":              ok,
+		"quota_fresh":        fresh,
+		"quota_due":          due,
+		"free_tokens_remain": freeRemain,
+		"checkin_today":      checkedToday,
+		"models":             len(s.catalog()),
+		"default_model":      s.Store.DefaultModel(),
+		"version":            s.Version,
 	})
 }
 

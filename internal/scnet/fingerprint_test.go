@@ -44,7 +44,7 @@ func TestStainlessHeaders(t *testing.T) {
 	h := StainlessHeaders()
 	checks := map[string]string{
 		"X-Stainless-Lang":            "js",
-		"X-Stainless-Package-Version": "7.19.0",
+		"X-Stainless-Package-Version": "7.59.0",
 		"X-Stainless-OS":              stainlessOS(),
 		"X-Stainless-Arch":            stainlessArch(),
 		"X-Stainless-Runtime":         "node",
@@ -65,7 +65,7 @@ func TestNewClientFingerprint(t *testing.T) {
 	t.Setenv("SCNET2API_SENSORS_ANON_ID", "")
 
 	c := NewClient()
-	if c.Version != "4.2.1" {
+	if c.Version != "4.5.1" {
 		t.Fatalf("version=%q", c.Version)
 	}
 	if c.UserAgent != "axios/1.20.0" {

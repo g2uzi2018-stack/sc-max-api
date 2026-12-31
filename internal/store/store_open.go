@@ -226,6 +226,7 @@ func (s *Store) Save() error {
 		return err
 	}
 	if s.lastSaved != nil && string(s.lastSaved) == string(plain) {
+		s.saveStatsIfDirty()
 		return nil
 	}
 	payload := plain
@@ -249,13 +250,27 @@ func (s *Store) Save() error {
 	s.savesTotal.Add(1)
 	s.savedBytes.Add(int64(len(plain)))
 
-	if s.statsDirty {
-		s.saveStats()
-	}
+	s.saveStatsIfDirty()
 	return nil
 }
 
-// saveStats 写入统计旁路文件（调用方持 saveMu）。
+// saveStatsIfDirty 在 statsDirty 为真时把统计写入旁路文件（调用方持 saveMu）。
+func (s *Store) saveStatsIfDirty() {
+	s.mu.RLock()
+	dirty := s.statsDirty
+	raw, err := json.MarshalIndent(s.st.Stats, "", "  ")
+	s.mu.RUnlock()
+	if !dirty || err != nil {
+		return
+	}
+	if os.WriteFile(s.statsPath, raw, 0o600) == nil {
+		s.mu.Lock()
+		s.statsDirty = false
+		s.mu.Unlock()
+	}
+}
+
+// saveStats 强制写入统计旁路文件（调用方持 saveMu）。
 func (s *Store) saveStats() {
 	s.mu.RLock()
 	raw, err := json.MarshalIndent(s.st.Stats, "", "  ")
@@ -263,8 +278,11 @@ func (s *Store) saveStats() {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(s.statsPath, raw, 0o600)
-	s.statsDirty = false
+	if os.WriteFile(s.statsPath, raw, 0o600) == nil {
+		s.mu.Lock()
+		s.statsDirty = false
+		s.mu.Unlock()
+	}
 }
 
 // SaveStats 显式落盘统计。

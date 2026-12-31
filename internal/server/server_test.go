@@ -88,6 +88,73 @@ func TestNonLoopbackWithoutKeys(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("want 503, got %d", rec.Code)
 	}
+
+	// Docker 0.0.0.0 模式（LoopbackOnly=false）：即使对端是回环地址，在未签发密钥前也必须拒绝数据面自举。
+	s.LoopbackOnly = false
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req2.RemoteAddr = "127.0.0.1:5555"
+	s.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusServiceUnavailable {
+		t.Fatalf("want 503 on non-loopback listener without keys, got %d", rec2.Code)
+	}
+}
+
+func TestPreventClearAdminPasswordOnNonLoopback(t *testing.T) {
+	s := tempServer(t)
+	s.LoopbackOnly = false
+	s.Store.UpdateSettings(func(st *store.Settings) { st.AdminPassword = "secret" })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/settings", strings.NewReader(`{"admin_password":""}`))
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set("X-Admin-Password", "secret")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("want 400 when clearing password in non-loopback mode, got %d %s", rec.Code, rec.Body.String())
+	}
+	if s.Store.Settings().AdminPassword != "secret" {
+		t.Fatal("password should not have been cleared")
+	}
+}
+
+func TestOpenLLM434RotatesToNextAccount(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if auth == "Bearer sk-exhausted" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(scnet.StatusFreeQuotaExhausted)
+			_, _ = w.Write([]byte(`{"error":{"message":"当前模型的免费额度已用尽或过期"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","object":"chat.completion","model":"SCNet-Max","choices":[{"index":0,"message":{"role":"assistant","content":"ok-from-acct2"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":3}}`))
+	}))
+	defer upstream.Close()
+
+	s := tempServer(t)
+	s.Store.UpsertAccount(&scnet.Account{
+		ID: "a1", Name: "a1", Enabled: true,
+		APIKey: &scnet.Credential{APIKey: "sk-exhausted", BaseURL: upstream.URL},
+	})
+	s.Store.UpsertAccount(&scnet.Account{
+		ID: "a2", Name: "a2", Enabled: true,
+		APIKey: &scnet.Credential{APIKey: "sk-healthy", BaseURL: upstream.URL},
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"SCNet-Max","messages":[{"role":"user","content":"hi"}]}`))
+	req.RemoteAddr = "127.0.0.1:1234"
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ok-from-acct2") {
+		t.Fatalf("want 200 after 434 failover, got %d %s", rec.Code, rec.Body.String())
+	}
+	// a1 不应因 434 被污染全局失败计数或欠费标记。
+	a1 := s.Store.Account("a1")
+	if a1.Failures != 0 || (a1.Balance != nil && a1.Balance.Unpaid) {
+		t.Fatalf("434 should not poison account failures/unpaid: %+v", a1)
+	}
 }
 
 func TestAdminPasswordAndSameOrigin(t *testing.T) {

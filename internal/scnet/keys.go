@@ -131,39 +131,202 @@ func str(v any) string {
 	}
 }
 
-// primaryClusterUser 选出可用的主账号（Leader + 正常状态）。
+// primaryClusterUser 按 SCNet 4.5.1 客户端（UBt）规则选出可用的计费账户：
 //
-// 上游要求账号为团队 Leader，且账号状态为 normal；否则模型服务 Key
-// 无法创建。这里的错误文案与桌面端保持一致，便于对照排障。
+//  1. 优先选择第一个状态正常的 Leader；
+//  2. 没有 Leader 时选择状态正常的 Member（旧版只认唯一 Leader 会误拒成员号与多团队号）；
+//  3. 选中的账户状态为 Disable 时拒绝。
 func primaryClusterUser(rows []ClusterUser) (ClusterUser, error) {
 	if len(rows) == 0 {
 		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013", Msg: "账号异常，请联系团队管理员"}
 	}
-	var leaders []ClusterUser
+	var leaders, members, others []ClusterUser
 	seen := map[string]struct{}{}
 	for _, r := range rows {
+		if r.AccountID == "" {
+			continue
+		}
 		if _, ok := seen[r.AccountID]; ok {
 			continue
 		}
 		seen[r.AccountID] = struct{}{}
-		if strings.EqualFold(r.MemberType, "Leader") {
+		switch {
+		case strings.EqualFold(r.MemberType, "Leader"):
 			leaders = append(leaders, r)
+		case strings.EqualFold(r.MemberType, "Member"):
+			members = append(members, r)
+		default:
+			others = append(others, r)
 		}
 	}
-	if len(leaders) != 1 {
-		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013",
-			Msg: "当前账号管理的团队账号不唯一，请联系团队管理员确认"}
+	candidates := append(append(leaders, members...), others...)
+	if len(candidates) == 0 {
+		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013", Msg: "团队账号信息不完整，请联系团队管理员"}
 	}
-	cu := leaders[0]
-	if cu.AccountID == "" || cu.GroupID == "" || cu.CreateUser == "" {
-		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013",
-			Msg: "团队账号信息不完整，请联系团队管理员"}
+	var chosen *ClusterUser
+	for i := range candidates {
+		s := strings.ToLower(strings.TrimSpace(candidates[i].Status))
+		if s == "" || s == "normal" || s == "active" {
+			chosen = &candidates[i]
+			break
+		}
 	}
-	if s := strings.ToLower(cu.Status); s != "" && s != "normal" && s != "active" {
+	if chosen == nil {
 		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013",
 			Msg: "团队账号已停用，请联系团队管理员"}
 	}
+	return *chosen, nil
+}
+
+// ResolveBillingAccount 统一解析当前会话用于模型服务、免费额度、策略开关与搜索 Key 的计费账户（对齐 SCNet 4.5.1 CE/UBt）。
+//
+// 优先查询 /user/customer/group/curuser-group-list（若为空且 initialize=true 则自动调用
+// /user/accounts/account-init 初始化一次），并用 /user/users/cluster-user-detail 补齐余额与 CreateUser；
+// 若新接口不可用则平滑回退到 ClusterUsers。
+func (c *Client) ResolveBillingAccount(ctx context.Context, sess *Session, initialize bool) (ClusterUser, error) {
+	groupRows, err := c.fetchCurUserGroups(ctx, sess)
+	if err == nil && len(groupRows) == 0 && initialize {
+		_, _ = c.ACX(ctx, sess, "POST", "/user/accounts/account-init", map[string]any{})
+		groupRows, err = c.fetchCurUserGroups(ctx, sess)
+	}
+
+	clusterRows, clusterErr := c.ClusterUsers(ctx, sess)
+	clusterByAcct := map[string]ClusterUser{}
+	for _, r := range clusterRows {
+		if r.AccountID != "" {
+			clusterByAcct[r.AccountID] = r
+		}
+	}
+
+	if err == nil && len(groupRows) > 0 {
+		selected, selErr := selectGroupRow(groupRows, sess)
+		if selErr != nil {
+			return ClusterUser{}, selErr
+		}
+		if ex, ok := clusterByAcct[selected.AccountID]; ok {
+			if selected.CreateUser == "" {
+				selected.CreateUser = ex.CreateUser
+			}
+			if selected.UserID == "" {
+				selected.UserID = ex.UserID
+			}
+			if selected.Balance == "" {
+				selected.Balance = ex.Balance
+			}
+			if selected.ClusterName == "" {
+				selected.ClusterName = ex.ClusterName
+			}
+			if selected.GroupID == "" {
+				selected.GroupID = ex.GroupID
+			}
+		}
+		if selected.CreateUser == "" && sess != nil {
+			selected.CreateUser = sess.UserID
+		}
+		return selected, nil
+	}
+
+	if clusterErr != nil {
+		if err != nil {
+			return ClusterUser{}, err
+		}
+		return ClusterUser{}, clusterErr
+	}
+	cu, cuErr := primaryClusterUser(clusterRows)
+	if cuErr != nil {
+		return ClusterUser{}, cuErr
+	}
+	if cu.CreateUser == "" && sess != nil {
+		cu.CreateUser = sess.UserID
+	}
 	return cu, nil
+}
+
+func (c *Client) fetchCurUserGroups(ctx context.Context, sess *Session) ([]map[string]any, error) {
+	q := url.Values{"start": {"0"}, "limit": {"9999"}}
+	raw, err := c.ACXQuery(ctx, sess, "GET", "/user/customer/group/curuser-group-list", q, nil)
+	if err != nil {
+		return nil, err
+	}
+	var rows []map[string]any
+	if DecodeJSON(raw, &rows) == nil {
+		return rows, nil
+	}
+	var wrapped map[string]json.RawMessage
+	if err := DecodeJSON(raw, &wrapped); err != nil {
+		return nil, err
+	}
+	for _, k := range []string{"records", "list", "data", "rows"} {
+		if inner, ok := wrapped[k]; ok {
+			if DecodeJSON(inner, &rows) == nil {
+				return rows, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+func selectGroupRow(rows []map[string]any, sess *Session) (ClusterUser, error) {
+	var leader map[string]any
+	var members []map[string]any
+	for _, r := range rows {
+		if str(r["accountId"]) == "" {
+			continue
+		}
+		role := str(r["isGroupLeader"])
+		if strings.EqualFold(role, "Leader") && leader == nil {
+			leader = r
+		} else if strings.EqualFold(role, "Member") {
+			members = append(members, r)
+		}
+	}
+	chosen := leader
+	if chosen == nil && len(members) > 0 {
+		chosen = members[0]
+		bestTS, bestOK := parseJoinMillis(chosen)
+		for _, m := range members[1:] {
+			if ts, ok := parseJoinMillis(m); ok && (!bestOK || ts < bestTS) {
+				chosen = m
+				bestTS = ts
+				bestOK = true
+			}
+		}
+	}
+	if chosen == nil && len(rows) > 0 {
+		chosen = rows[0]
+	}
+	if chosen == nil || str(chosen["accountId"]) == "" {
+		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013", Msg: "无法确认当前模型服务的计费账户，请检查团队信息后重试"}
+	}
+	status := str(chosen["accountStatus"])
+	if strings.EqualFold(status, "Disable") {
+		return ClusterUser{}, &ProviderError{Op: "SCNet 账号校验", Code: "API010013", Msg: "团队账号已停用，请联系团队管理员"}
+	}
+	uid := ""
+	if sess != nil {
+		uid = sess.UserID
+	}
+	return ClusterUser{
+		AccountID:   str(chosen["accountId"]),
+		GroupID:     str(chosen["groupId"]),
+		UserID:      uid,
+		CreateUser:  uid,
+		AccountName: str(chosen["accountName"]),
+		GroupName:   firstNonEmpty(str(chosen["groupDisplayName"]), str(chosen["groupName"])),
+		MemberType:  str(chosen["isGroupLeader"]),
+		Status:      status,
+	}, nil
+}
+
+func parseJoinMillis(row map[string]any) (int64, bool) {
+	raw := firstNonEmpty(str(row["joinTime"]), str(row["joinGroupTime"]), str(row["joinedAt"]))
+	if raw == "" {
+		return 0, false
+	}
+	if t, ok := parseBeijingTime(raw, false); ok {
+		return t.UnixMilli(), true
+	}
+	return 0, false
 }
 
 // EnsureModelService 确认模型服务已授权，未授权时尝试自动开通。
@@ -204,14 +367,20 @@ func (c *Client) EnsureModelService(ctx context.Context, sess *Session, accountI
 
 // EnsureCredential 获取（必要时创建）模型服务 API Key。
 //
-// 链路与桌面端一致：
-//  1. 先试 createActivityApiKey（活动 Key，一次直接拿到 apiKey/baseUrl）；
-//  2. 失败（API010010）时回落到「标准 Key」：查询已有的
+// 链路与桌面端 4.5.1 一致：
+//  1. 先统一通过 ResolveBillingAccount 解析计费 accountId；
+//  2. 调用 createActivityApiKey（传入 {"accountId": accountId}，一次直接拿到 apiKey/baseUrl）；
+//  3. 失败（API010010）时回落到「标准 Key」：查询已有的
 //     scnet-client-member-<userId> → detail → 仍无则 create。
 func (c *Client) EnsureCredential(ctx context.Context, sess *Session) (*Credential, error) {
-	if raw, err := c.ACX(ctx, sess, "POST", "/llm/api-key/createActivityApiKey", map[string]any{}); err == nil {
+	cu, cuErr := c.ResolveBillingAccount(ctx, sess, true)
+	actPayload := map[string]any{}
+	if cuErr == nil && cu.AccountID != "" {
+		actPayload["accountId"] = cu.AccountID
+	}
+	if raw, err := c.ACX(ctx, sess, "POST", "/llm/api-key/createActivityApiKey", actPayload); err == nil {
 		cred := decodeCredential(raw)
-		if cred.APIKey != "" {
+		if cred.APIKey != "" && !strings.Contains(cred.APIKey, "*") {
 			cred.Source = "activity"
 			return cred, nil
 		}
@@ -219,13 +388,11 @@ func (c *Client) EnsureCredential(ctx context.Context, sess *Session) (*Credenti
 		return nil, err
 	}
 
-	rows, err := c.ClusterUsers(ctx, sess)
-	if err != nil {
-		return nil, err
+	if cuErr != nil {
+		return nil, cuErr
 	}
-	cu, err := primaryClusterUser(rows)
-	if err != nil {
-		return nil, err
+	if cu.AccountID == "" || cu.GroupID == "" || cu.CreateUser == "" {
+		return nil, &ProviderError{Op: "SCNet 账号校验", Code: "API010013", Msg: "团队账号信息不完整，请联系团队管理员"}
 	}
 	if err := c.EnsureModelService(ctx, sess, cu.AccountID); err != nil {
 		return nil, err
@@ -387,13 +554,9 @@ func (c *Client) EnsureSearchKey(ctx context.Context, sess *Session, accountID s
 		if providerCodeOf(err) != "API010015" {
 			return "", err
 		}
-		// 需要显式 accountId 重试。
+		// 需要显式 accountId 重试：复用统一的 4.5.1 计费账户解析。
 		if accountID == "" {
-			rows, listErr := c.ClusterUsers(ctx, sess)
-			if listErr != nil {
-				return "", listErr
-			}
-			cu, cuErr := primaryClusterUser(rows)
+			cu, cuErr := c.ResolveBillingAccount(ctx, sess, false)
 			if cuErr != nil {
 				return "", cuErr
 			}

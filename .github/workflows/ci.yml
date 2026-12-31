@@ -12,12 +12,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout v4.2.2, pinned to commit SHA.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
 
-      # actions/setup-go v5, pinned to commit SHA.
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
           go-version-file: go.mod
@@ -40,9 +38,8 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           go build ./...
-          go build -trimpath -ldflags "-s -w" -o /tmp/scnet2api .
-          go build -trimpath -ldflags "-s -w" -o /tmp/scnet2api-probe \
-            ./cmd/probe
+          go build -trimpath -ldflags "-s -w" -o /tmp/sc-max-api .
+          go build -trimpath -ldflags "-s -w" -o /tmp/sc-max-api-probe ./cmd/probe
 
       - name: test
         run: go test -race -count=1 ./...

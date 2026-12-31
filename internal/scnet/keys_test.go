@@ -36,12 +36,20 @@ func TestPrimaryClusterUser(t *testing.T) {
 		t.Fatal("expected disabled error")
 	}
 
-	ambiguous := []ClusterUser{
-		{AccountID: "1", GroupID: "g1", CreateUser: "u1", MemberType: "Leader"},
-		{AccountID: "2", GroupID: "g2", CreateUser: "u2", MemberType: "Leader"},
+	// SCNet 4.5.1（UBt）允许多团队与 Member 角色：优先取第一个可用 Leader，其次取可用 Member。
+	multiLeader := []ClusterUser{
+		{AccountID: "1", GroupID: "g1", CreateUser: "u1", MemberType: "Leader", Status: "Normal"},
+		{AccountID: "2", GroupID: "g2", CreateUser: "u2", MemberType: "Leader", Status: "Normal"},
 	}
-	if _, err := primaryClusterUser(ambiguous); err == nil {
-		t.Fatal("expected ambiguous error")
+	if cu, err := primaryClusterUser(multiLeader); err != nil || cu.AccountID != "1" {
+		t.Fatalf("expected first leader, got cu=%+v err=%v", cu, err)
+	}
+
+	memberOnly := []ClusterUser{
+		{AccountID: "3", GroupID: "g3", CreateUser: "u3", MemberType: "Member", Status: "Normal"},
+	}
+	if cu, err := primaryClusterUser(memberOnly); err != nil || cu.AccountID != "3" {
+		t.Fatalf("expected member account, got cu=%+v err=%v", cu, err)
 	}
 
 	if _, err := primaryClusterUser(nil); err == nil {

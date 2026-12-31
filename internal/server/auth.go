@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,7 +12,23 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"scnet2api/internal/store"
 )
+
+type authedKeyContextKey struct{}
+
+func withAuthedKey(ctx context.Context, k *store.APIKey) context.Context {
+	return context.WithValue(ctx, authedKeyContextKey{}, k)
+}
+
+func authedKeyFrom(r *http.Request) *store.APIKey {
+	if r == nil {
+		return nil
+	}
+	k, _ := r.Context().Value(authedKeyContextKey{}).(*store.APIKey)
+	return k
+}
 
 // 管理面会话：登录后以 HttpOnly Cookie 保存不透明 token，
 // 服务端只保留 token 的 SHA-256，进程重启即全部失效。
@@ -22,17 +39,18 @@ const (
 
 // withAuth 校验网关 API 密钥。
 //
-// 尚未签发任何密钥时：来自回环的请求放行（便于自举），非回环一律 503。
-// 一旦签发密钥，所有来源都强制校验。
+// 尚未签发任何有效密钥时：仅当网关自身以回环模式启动（LoopbackOnly=true）且请求来自回环地址时放行自举；
+// 非回环监听模式（如 Docker 0.0.0.0）在无有效密钥时对所有来源返回 503 setup_required。
+// 一旦签发有效密钥，所有来源均原子校验并把密钥快照注入请求上下文。
 func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.Store.HasKeys() {
-			if isLoopbackAddr(r.RemoteAddr) {
+			if s.LoopbackOnly && isLoopbackAddr(r.RemoteAddr) {
 				next(w, r)
 				return
 			}
 			writeErr(w, http.StatusServiceUnavailable,
-				"网关尚未签发 API 密钥，请先在本机控制台创建密钥（/）", "setup_required")
+				"网关尚未签发有效的 API 密钥，请先在控制台创建密钥（/admin）", "setup_required")
 			return
 		}
 		key := extractKey(r)
@@ -40,11 +58,12 @@ func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, http.StatusUnauthorized, "缺少 API 密钥", "invalid_request_error")
 			return
 		}
-		if !s.Store.ValidKey(key) {
+		ak := s.Store.LookupValidKey(key)
+		if ak == nil {
 			writeErr(w, http.StatusUnauthorized, "API 密钥无效或已停用", "invalid_request_error")
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(withAuthedKey(r.Context(), ak)))
 	}
 }
 

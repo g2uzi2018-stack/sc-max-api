@@ -58,7 +58,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), upstreamBudget)
 	defer cancel()
 	resp, acct, err := s.openLLM(ctx, llmCall{
-		Proto: scnet.ProtoResponses, Path: "/responses", Body: body,
+		Proto: scnet.ProtoResponses, Path: "/responses", Model: model.ID, Body: body,
 		Group: s.requestGroup(r), PreferPaid: !model.IsFree(),
 	})
 	rl := s.newReqLog(key, acctLabel(acct), model.ID, "responses", stream, start, promptLen)

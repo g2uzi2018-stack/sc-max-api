@@ -18,22 +18,20 @@ import (
 	"time"
 )
 
-// 与桌面客户端 4.2.1 对齐的默认指纹。
+// 与桌面客户端 4.5.1 对齐的默认指纹（2026-12-31 app.asar 实测）。
 //
-// 4.2.1（app.asar）里模型面 OpenAI SDK 的 defaultHeaders 由
+// 4.5.1（app.asar）里模型面 OpenAI SDK（Stainless 7.59.0）的 defaultHeaders 由
 // pi/<agentVersion> (<process.platform>; node/<process.version>; <process.arch>)
-// 组成；agentVersion 取 PI_PACKAGE_DIR 下 package.json 的 version，
-// 而打包产物没有把该 package 放进 asar，实际运行值是 0.0.0。
-// Node 运行时为 Electron 44.7.0 内置的 v24.21.0。
+// 组成；agentVersion 运行值为 0.0.0，平台面 axios 版本仍为 axios/1.20.0。
 const (
-	officialClientVersion    = "4.2.1"
+	officialClientVersion    = "4.5.1"
 	officialAgentVersion     = "0.0.0"
 	officialNodeVersion      = "v24.21.0"
-	officialStainlessVersion = "7.19.0"
+	officialStainlessVersion = "7.59.0"
 	// officialLLMTimeoutSec 是 agent runtime 默认 httpIdleTimeoutMs=300000
 	// 换算出的 X-Stainless-Timeout（秒）。
 	officialLLMTimeoutSec = "300"
-	// officialAxiosVersion 是 4.2.1 捆绑的 axios 版本（UA 形如 axios/1.20.0）。
+	// officialAxiosVersion 是 4.5.1 捆绑的 axios 版本（UA 形如 axios/1.20.0）。
 	officialAxiosVersion = "axios/1.20.0"
 )
 
@@ -326,7 +324,7 @@ func cookieHeader(resp *http.Response) string {
 }
 
 // acxRequest 发起一次平台面（/acx）JSON 请求。
-func (c *Client) acxRequest(ctx context.Context, sess *Session, method, path string, query url.Values, payload any) (json.RawMessage, error) {
+func (c *Client) acxRequest(ctx context.Context, sess *Session, method, path string, query url.Values, payload any, extra http.Header) (json.RawMessage, error) {
 	if sess == nil || sess.Cookie == "" || sess.AccessJWT == "" {
 		return nil, &HTTPError{Op: "SCNet 平台请求", Status: http.StatusUnauthorized,
 			Body: []byte(`{"code":"401","msg":"会话不可用"}`)}
@@ -354,6 +352,11 @@ func (c *Client) acxRequest(ctx context.Context, sess *Session, method, path str
 	c.applyPlatformHeaders(req, contentType)
 	req.Header.Set("Cookie", sess.Cookie)
 	req.Header.Set("token", sess.AccessJWT)
+	for k, values := range extra {
+		for _, v := range values {
+			req.Header.Set(k, v)
+		}
+	}
 
 	resp, err := c.platformHTTP().Do(req)
 	if err != nil {
@@ -374,7 +377,7 @@ func (c *Client) acxRequest(ctx context.Context, sess *Session, method, path str
 	if err := DecodeJSON(raw, &env); err != nil {
 		return nil, &HTTPError{Op: "SCNet 平台请求", Status: resp.StatusCode, Body: raw}
 	}
-	if code := anyString(env.Code); code != "0" && code != "" {
+	if code := anyString(env.Code); code != "0" && code != "200" && code != "" {
 		// 平台面的 401 常见于 code=401 / 1015。
 		he := &HTTPError{Op: "SCNet 平台请求", Status: resp.StatusCode, Body: raw}
 		if code == "401" || code == "1015" {
@@ -387,10 +390,15 @@ func (c *Client) acxRequest(ctx context.Context, sess *Session, method, path str
 
 // ACX 暴露平台面调用（供上层做账号探测 / 凭据管理）。
 func (c *Client) ACX(ctx context.Context, sess *Session, method, path string, payload any) (json.RawMessage, error) {
-	return c.acxRequest(ctx, sess, method, path, nil, payload)
+	return c.acxRequest(ctx, sess, method, path, nil, payload, nil)
 }
 
 // ACXQuery 带查询参数的平台面调用。
 func (c *Client) ACXQuery(ctx context.Context, sess *Session, method, path string, query url.Values, payload any) (json.RawMessage, error) {
-	return c.acxRequest(ctx, sess, method, path, query, payload)
+	return c.acxRequest(ctx, sess, method, path, query, payload, nil)
+}
+
+// ACXHeaders 带附加请求头的平台面调用（用于客户端福利 / 免费额度接口）。
+func (c *Client) ACXHeaders(ctx context.Context, sess *Session, method, path string, query url.Values, payload any, extra http.Header) (json.RawMessage, error) {
+	return c.acxRequest(ctx, sess, method, path, query, payload, extra)
 }

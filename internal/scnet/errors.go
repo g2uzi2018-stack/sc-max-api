@@ -12,11 +12,15 @@ import (
 	"time"
 )
 
+// StatusFreeQuotaExhausted 是 SCNet 模型网关表示「当前模型免费额度已用尽或过期」的状态码。
+const StatusFreeQuotaExhausted = 434
+
 // HTTPError 是上游返回的非 2xx 响应。
 type HTTPError struct {
-	Op     string
-	Status int
-	Body   []byte
+	Op         string
+	Status     int
+	Body       []byte
+	RetryAfter time.Duration
 }
 
 // Error 返回可读错误信息（优先使用上游 message/msg/error.message）。
@@ -41,10 +45,14 @@ func (e *HTTPError) Code() string {
 
 // Retryable 报告该错误是否值得换账号 / 重试。
 func (e *HTTPError) Retryable() bool {
+	if e.FreeQuotaExhausted() {
+		return true
+	}
 	switch e.Status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout,
-		http.StatusConflict, http.StatusTooManyRequests, http.StatusInternalServerError,
-		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		http.StatusConflict, http.StatusTooManyRequests, StatusFreeQuotaExhausted,
+		http.StatusInternalServerError, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
 	}
 	return e.Status >= 500
@@ -55,8 +63,31 @@ func (e *HTTPError) AuthFailed() bool {
 	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
 }
 
-// BalanceExhausted 报告是否为余额不足（402 Insufficient Balance）。
+// RateLimited 报告是否为上游限流（HTTP 429）。
+func (e *HTTPError) RateLimited() bool {
+	return e.Status == http.StatusTooManyRequests
+}
+
+// FreeQuotaExhausted 报告是否为特定模型的免费 Token 额度已耗尽（HTTP 434）。
+//
+// 该状态只代表当前账号在当前模型上的免费额度用尽（或“仅使用免费额度”触发拦截），
+// 不代表整个账号不可用，也不应把账号标记为全局现金欠费。
+func (e *HTTPError) FreeQuotaExhausted() bool {
+	if e.Status == StatusFreeQuotaExhausted {
+		return true
+	}
+	if e.Status != http.StatusPaymentRequired && e.Status != http.StatusForbidden && e.Status != http.StatusTooManyRequests {
+		return false
+	}
+	msg := strings.ToLower(upstreamMessage(e.Body))
+	return strings.Contains(msg, "免费额度") || strings.Contains(msg, "free quota") || strings.Contains(msg, "free_quota")
+}
+
+// BalanceExhausted 报告是否为现金账户余额不足（402 Insufficient Balance）。
 func (e *HTTPError) BalanceExhausted() bool {
+	if e.FreeQuotaExhausted() {
+		return false
+	}
 	if e.Status == http.StatusPaymentRequired {
 		return true
 	}
@@ -176,7 +207,7 @@ func IsTransient(err error) bool {
 	return false
 }
 
-// RetryAfter 解析 Retry-After 头（秒），上限 30s。
+// RetryAfter 解析 Retry-After 头（支持整数秒与 RFC 9110 HTTP 日期），上限 5 分钟。
 func RetryAfter(resp *http.Response, fallback time.Duration) time.Duration {
 	if resp == nil {
 		return fallback
@@ -185,12 +216,20 @@ func RetryAfter(resp *http.Response, fallback time.Duration) time.Duration {
 	if raw == "" {
 		return fallback
 	}
+	var d time.Duration
 	var secs int
-	if _, err := fmt.Sscanf(raw, "%d", &secs); err != nil || secs <= 0 {
+	if _, err := fmt.Sscanf(raw, "%d", &secs); err == nil && secs > 0 {
+		d = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(raw); err == nil {
+		if delta := time.Until(t); delta > 0 {
+			d = delta
+		}
+	}
+	if d <= 0 {
 		return fallback
 	}
-	if secs > 30 {
-		secs = 30
+	if d > 5*time.Minute {
+		d = 5 * time.Minute
 	}
-	return time.Duration(secs) * time.Second
+	return d
 }

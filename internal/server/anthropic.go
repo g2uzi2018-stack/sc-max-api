@@ -65,7 +65,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	resp, acct, err := s.openLLM(ctx, llmCall{
-		Proto: scnet.ProtoAnthropic, Path: "/v1/messages", Body: body, Header: header,
+		Proto: scnet.ProtoAnthropic, Path: "/v1/messages", Model: model.ID, Body: body, Header: header,
 		Group: s.requestGroup(r), PreferPaid: !model.IsFree(),
 	})
 	rl := s.newReqLog(key, acctLabel(acct), model.ID, "messages", stream, start, promptLen)

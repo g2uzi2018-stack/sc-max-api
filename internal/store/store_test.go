@@ -48,6 +48,21 @@ func TestUpsertAndMerge(t *testing.T) {
 	if st.AccountCount() != 1 {
 		t.Fatalf("count=%d", st.AccountCount())
 	}
+
+	// 环境变量重启引导场景：无 UserID、无 APIKey，仅凭相同 Username 或 DesktopToken 去重，且保留停用状态。
+	st.UpdateAccount("a1", func(a *scnet.Account) {
+		a.Username = "zzuser"
+		a.Enabled = false
+	})
+	if st.UpsertAccount(&scnet.Account{ID: "new-rand-id", Name: "env-zzuser", Source: "env", Username: "ZZUSER", Password: "pw2", Enabled: true}) {
+		t.Fatal("expected env restart upsert to merge by username")
+	}
+	if st.AccountCount() != 1 {
+		t.Fatalf("duplicate created on env restart: count=%d", st.AccountCount())
+	}
+	if merged := st.Account("a1"); merged == nil || merged.Enabled != false || merged.Password != "pw2" {
+		t.Fatalf("merge did not preserve disabled flag or update password: %+v", merged)
+	}
 }
 
 func TestNextAccountGroup(t *testing.T) {

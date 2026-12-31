@@ -173,8 +173,68 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errNoAccount().Error(), "upstream_error")
 		return
 	}
-	probe := &scnet.Probe{User: cur.User, Balance: cur.Balance, CheckedAt: cur.ProbedAt}
-	writeJSON(w, http.StatusOK, scnet.Summarize(probe, cur.APIKey, cur.Session))
+	probe := &scnet.Probe{User: cur.User, Balance: cur.Balance, FreeQuota: cur.FreeQuota, CheckedAt: cur.ProbedAt}
+	summary := scnet.Summarize(probe, cur.APIKey, cur.Session)
+	summary.Checkin = cur.Checkin
+	writeJSON(w, http.StatusOK, summary)
+}
+
+// handleQuota 返回调用方所属分组的免费 Token 额度与签到摘要（不含任何敏感凭据）。
+func (s *Server) handleQuota(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "仅支持 GET", "invalid_request_error")
+		return
+	}
+	group := s.requestGroup(r)
+	accounts := s.Store.Accounts()
+	var items []map[string]any
+	var totalRemain, totalPurchase, totalUsed int64
+	for _, a := range accounts {
+		if !a.Enabled {
+			continue
+		}
+		if group != "" && !strings.EqualFold(a.GroupName(), group) {
+			continue
+		}
+		if a.FreeQuota == nil || a.FreeQuota.CheckedAt == 0 ||
+			time.Since(time.Unix(a.FreeQuota.CheckedAt, 0)) > 5*time.Minute {
+			if a.Session != nil || a.DesktopToken != "" || hasPasswordLogin(a) {
+				ctx, cancel := contextWithTimeout(r, 30*time.Second)
+				s.probeAccount(ctx, a.ID)
+				cancel()
+				if refreshed := s.Store.Account(a.ID); refreshed != nil {
+					a = refreshed
+				}
+			}
+		}
+		entry := map[string]any{
+			"account_id": a.ID,
+			"name":       a.Name,
+			"group":      a.GroupName(),
+		}
+		if a.FreeQuota != nil {
+			totalRemain += a.FreeQuota.TotalRemain
+			totalPurchase += a.FreeQuota.TotalPurchase
+			totalUsed += a.FreeQuota.TotalUsed
+			entry["free_quota"] = a.FreeQuota
+		}
+		if a.Checkin != nil {
+			entry["checkin"] = a.Checkin
+		}
+		items = append(items, entry)
+	}
+	if len(items) == 0 {
+		writeErr(w, http.StatusServiceUnavailable, errNoAccount().Error(), "upstream_error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"group":          firstNonEmpty(group, "all"),
+		"total_remain":   totalRemain,
+		"total_purchase": totalPurchase,
+		"total_used":     totalUsed,
+		"accounts":       items,
+		"checked_at":     time.Now().Unix(),
+	})
 }
 
 // contextWithTimeout 在请求上下文上追加超时。

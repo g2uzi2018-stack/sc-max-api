@@ -4,11 +4,15 @@
 *.exe
 *.exe~
 /scnet2api
+/sc-max-api
+/sc-max-api-probe
 /probe
 
 # 运行期状态（含上游会话与 API Key，绝不入库）
 .env
 /data/
+data.json
+data.json.tmp
 *-data.json
 *-logs.jsonl
 *-stats.json

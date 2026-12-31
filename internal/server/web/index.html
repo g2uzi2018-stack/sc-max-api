@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>SCNet2API 控制台</title>
+<title>SC-Max-API 控制台</title>
 <style>
   :root {
     --bg: #0b1016;
@@ -42,7 +42,7 @@
   .grow { flex: 1; }
   .layout { display: flex; min-height: calc(100vh - 57px); }
   nav.side {
-    width: 190px; padding: 18px 12px; border-right: 1px solid var(--line);
+    width: 196px; padding: 18px 12px; border-right: 1px solid var(--line);
     background: rgba(17,24,35,.55); position: sticky; top: 57px; height: calc(100vh - 57px);
   }
   nav.side button {
@@ -52,18 +52,18 @@
   }
   nav.side button:hover { background: var(--panel-2); color: var(--text); }
   nav.side button.active { background: linear-gradient(90deg, rgba(53,214,192,.16), transparent); color: var(--accent); font-weight: 600; }
-  main { flex: 1; padding: 22px 26px 60px; max-width: 1240px; }
+  main { flex: 1; padding: 22px 26px 60px; max-width: 1280px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   h2 { font-size: 16px; margin: 0 0 12px; }
   .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
   .grid { display: grid; gap: 14px; }
-  .cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
   .card {
     background: linear-gradient(180deg, var(--panel), var(--bg-soft));
     border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px;
   }
   .card .label { color: var(--muted); font-size: 12px; letter-spacing: .4px; text-transform: uppercase; }
-  .card .value { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .value { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .card .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .panel { background: var(--bg-soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 16px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -88,17 +88,22 @@
     background: #0e151e; border: 1px solid var(--line); color: var(--text);
     border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%;
   }
+  input[type="checkbox"] { width: auto; margin-right: 8px; accent-color: var(--accent); }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent-2); }
-  textarea { min-height: 88px; font-family: var(--mono); font-size: 12px; }
+  textarea { min-height: 84px; font-family: var(--mono); font-size: 12px; }
   label.field { display: block; margin-bottom: 10px; }
   label.field span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  label.check { display: flex; align-items: center; margin-bottom: 10px; cursor: pointer; font-size: 13px; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
   .row > * { flex: 1; min-width: 140px; }
   .row .btn { flex: 0 0 auto; }
   .muted { color: var(--muted); }
   .mono-sm { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .bar { height: 6px; border-radius: 99px; background: #1d2a3a; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .quota-list { display: grid; gap: 6px; min-width: 200px; }
   .toast {
-    position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 420px;
+    position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 440px;
     background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
     padding: 12px 16px; border-radius: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.5);
     opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none;
@@ -124,9 +129,10 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot"></span>SCNet2API<small id="ver"></small></div>
+  <div class="brand"><span class="dot"></span>SC-Max-API<small id="ver"></small></div>
   <div class="grow"></div>
   <span id="conn" class="badge off">连接中…</span>
+  <button class="btn small" onclick="runCheckin('', false)">立即签到</button>
   <button class="btn small" onclick="reload(true)">刷新</button>
   <button class="btn small hidden" id="logoutBtn" onclick="logout()">退出登录</button>
 </header>
@@ -134,11 +140,11 @@
 <div class="layout">
   <nav class="side" id="nav">
     <button data-tab="overview" class="active">总览</button>
-    <button data-tab="accounts">账号</button>
+    <button data-tab="accounts">账号与福利</button>
     <button data-tab="keys">网关密钥</button>
-    <button data-tab="models">模型</button>
-    <button data-tab="logs">日志</button>
-    <button data-tab="settings">设置</button>
+    <button data-tab="models">模型目录</button>
+    <button data-tab="logs">请求日志</button>
+    <button data-tab="settings">系统设置</button>
   </nav>
   <main>
     <section id="tab-overview"></section>
@@ -163,15 +169,14 @@
 
 <script>
 const $ = (sel) => document.querySelector(sel);
-const state = { tab: 'overview', data: null, logs: [], models: [], timer: null };
+const state = { tab: 'overview', data: null, overview: null, logs: [], models: [] };
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
 }
-// mount 用 DOMParser 解析 HTML 片段后挂载，避免任何 innerHTML 赋值。
-// 所有插值都必须先经过 esc()（见各模板）。
+// mount 用 DOMParser 解析 HTML 片段后挂载，杜绝直接 innerHTML 赋值。
 function mount(target, html) {
   const el = typeof target === 'string' ? document.querySelector(target) : target;
   if (!el) return;
@@ -186,6 +191,13 @@ function fmtTime(ts) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 function num(n) { return Number(n || 0).toLocaleString('en-US'); }
+function fmtTokens(n) {
+  const v = Number(n || 0);
+  if (!v) return '0';
+  if (v >= 1e8) return (v / 1e8).toFixed(2) + ' 亿';
+  if (v >= 1e4) return (v / 1e4).toFixed(1) + ' 万';
+  return num(v);
+}
 function ago(ts) {
   if (!ts) return '—';
   const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
@@ -199,7 +211,7 @@ function toast(msg, bad) {
   el.textContent = msg;
   el.className = 'toast show' + (bad ? ' bad' : '');
   clearTimeout(el._t);
-  el._t = setTimeout(() => { el.className = 'toast'; }, 3600);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 4000);
 }
 
 async function api(path, opts = {}) {
@@ -247,7 +259,7 @@ async function submitPassword() {
 async function logout() {
   try {
     await fetch('/admin/api/logout', { method: 'POST', credentials: 'same-origin' });
-  } catch { /* 忽略网络错误，本地照样回到登录页 */ }
+  } catch { /* ignore */ }
   state.data = null;
   showGate();
   toast('已退出登录');
@@ -285,7 +297,7 @@ async function reload(showToast) {
     $('#logoutBtn').classList.toggle('hidden', !(st.settings && st.settings.has_password));
     const conn = $('#conn');
     conn.className = 'badge ok';
-    conn.textContent = `${st.accounts.length} 账号 · ${st.models.length} 模型`;
+    conn.textContent = `${st.accounts.length} 账号 · 免费剩余 ${fmtTokens(ov.free_tokens_remain)}`;
     if (st.encrypted) conn.textContent += ' · 已加密';
     render();
     if (showToast) toast('已刷新');
@@ -319,54 +331,144 @@ function render() {
   renderSettings();
 }
 
+function checkinBadge(c) {
+  if (!c) return '<span class="badge off">未签到</span>';
+  if (c.status === 'ok') return `<span class="badge ok">已领 (${esc(c.day)})</span>`;
+  if (c.status === 'no_activity') return `<span class="badge warn">暂无每日活动</span>`;
+  if (c.status === 'partial') return `<span class="badge warn">部分成功</span>`;
+  return `<span class="badge err">失败</span>`;
+}
+
+function quotaMiniView(fq) {
+  if (!fq || !Array.isArray(fq.models) || !fq.models.length) {
+    return '<span class="muted">未探测免费额度</span>';
+  }
+  const active = fq.models.filter((g) => g.total > 0 || g.remain > 0 || g.only_free != null);
+  if (!active.length) return '<span class="muted">0 Tokens</span>';
+  return `<div class="quota-list">${active.map((g) => {
+    const pct = g.total > 0 ? Math.min(100, Math.max(0, Math.round((g.remain / g.total) * 100))) : 0;
+    const policy = g.only_free === true ? '<span class="badge ok" style="font-size:11px">仅免费</span>' : (g.only_free === false ? '<span class="badge warn" style="font-size:11px">可扣余额</span>' : '');
+    const exh = g.exhausted ? ' <span class="badge err" style="font-size:11px">耗尽</span>' : '';
+    return `<div>
+      <div style="display:flex;justify-content:space-between;gap:6px;font-size:12px">
+        <span class="mono">${esc(g.model)}</span>
+        <span>${fmtTokens(g.remain)} / ${fmtTokens(g.total)} ${policy}${exh}</span>
+      </div>
+      ${g.total > 0 ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
 function renderOverview() {
   const st = state.data, ov = state.overview || {};
   const stats = st.stats || {};
   const accounts = st.accounts || [];
+  const enabledCount = accounts.filter((a) => a.enabled).length;
   const ready = accounts.filter((a) => a.enabled && a.status !== 'error').length;
   const owing = accounts.filter((a) => a.balance && a.balance.unpaid).length;
-  const freeModels = (st.models || []).filter((m) => m.free).length;
+  const origin = window.location.origin;
+
   mount('#tab-overview', `
     <h1>总览</h1>
-    <div class="sub">SCNet（超算互联网）模型服务 · OpenAI / Anthropic 双协议网关</div>
+    <div class="sub">SCNet（超算互联网 4.5.1）自托管网关 · OpenAI Chat / Responses / Anthropic Messages 三协议原生兼容 · 每日 3000 万 Token 自动签到</div>
     <div class="grid cards">
-      <div class="card"><div class="label">账号</div><div class="value">${accounts.length}</div><div class="hint">就绪 ${ready} · 欠费 ${owing}</div></div>
-      <div class="card"><div class="label">模型</div><div class="value">${(st.models || []).length}</div><div class="hint">免费 ${freeModels} · 默认 ${esc(st.default_model)}</div></div>
-      <div class="card"><div class="label">请求</div><div class="value">${num(stats.total_requests)}</div><div class="hint">失败 ${num(stats.failed_requests)}</div></div>
-      <div class="card"><div class="label">Token</div><div class="value">${num(stats.total_tokens_out)}</div><div class="hint">输入 ${num(stats.total_tokens_in)} · 输出</div></div>
-      <div class="card"><div class="label">网关密钥</div><div class="value">${(st.keys || []).length}</div><div class="hint">状态文件${st.encrypted ? '已加密' : '明文'}</div></div>
-      <div class="card"><div class="label">目录更新</div><div class="value" style="font-size:16px">${ago(st.models_updated)}</div><div class="hint">模型目录</div></div>
+      <div class="card"><div class="label">免费 Token 剩余</div><div class="value" style="color:var(--accent)">${fmtTokens(ov.free_tokens_remain)}</div><div class="hint">总额 ${fmtTokens(ov.free_tokens_total)}</div></div>
+      <div class="card"><div class="label">今日福利签到</div><div class="value">${num(ov.checkin_today)} / ${enabledCount}</div><div class="hint">${st.settings && st.settings.disable_auto_checkin ? '自动签到已关' : '北京时间自动签到开启'}</div></div>
+      <div class="card"><div class="label">账号池</div><div class="value">${accounts.length}</div><div class="hint">就绪 ${ready} · 现金零余/欠费 ${owing}</div></div>
+      <div class="card"><div class="label">模型目录</div><div class="value">${(st.models || []).length}</div><div class="hint">默认 ${esc(st.default_model)}</div></div>
+      <div class="card"><div class="label">累计请求</div><div class="value">${num(stats.total_requests)}</div><div class="hint">失败 ${num(stats.failed_requests)}</div></div>
+      <div class="card"><div class="label">转发 Token</div><div class="value">${fmtTokens((stats.total_tokens_in || 0) + (stats.total_tokens_out || 0))}</div><div class="hint">入 ${fmtTokens(stats.total_tokens_in)} · 出 ${fmtTokens(stats.total_tokens_out)}</div></div>
     </div>
 
     <div class="panel">
-      <h2>快速开始</h2>
-      <div class="muted" style="margin-bottom:8px">任选其一，密钥在「网关密钥」页签发。</div>
-      <pre class="mono-sm" style="white-space:pre-wrap;margin:0">export OPENAI_BASE_URL=http://127.0.0.1:10088/v1
-export OPENAI_API_KEY=sk-scnet-...
-export ANTHROPIC_BASE_URL=http://127.0.0.1:10088
-export ANTHROPIC_API_KEY=sk-scnet-...</pre>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <h2 style="margin:0">每日 3000 万 Token 福利与免费额度</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary" onclick="runCheckin('', false)">立即签到（每日 3000w）</button>
+          <button class="btn" onclick="runCheckin('', true)">一键领取全部客户端福利包</button>
+          <button class="btn" onclick="probeAll()">刷新全部额度</button>
+        </div>
+      </div>
+      ${accounts.length ? accounts.map((a) => `
+        <div style="padding:10px 0;border-top:1px solid rgba(36,52,74,.5);display:grid;grid-template-columns:minmax(150px,1fr) minmax(240px,2fr) minmax(160px,1fr);gap:14px;align-items:center">
+          <div>
+            <div><b>${esc(a.name)}</b> <span class="mono-sm">(${esc(a.userName || a.user_id || '—')})</span></div>
+            <div class="mono-sm">钱包余额：${a.balance ? esc(a.balance.balance || '0.00') + ' CNY' : '未探测'}</div>
+          </div>
+          <div>${quotaMiniView(a.free_quota)}</div>
+          <div style="text-align:right">
+            ${checkinBadge(a.checkin)}
+            <div class="mono-sm" style="margin-top:4px">${esc(a.checkin ? (a.checkin.message || '') : '')}</div>
+          </div>
+        </div>`).join('') : '<div class="empty">还没有账号，请前往「账号与福利」页使用账号密码或从桌面端导入。</div>'}
     </div>
 
     <div class="split">
       <div class="panel">
-        <h2>联网搜索（上游 bocha）</h2>
+        <h2>快速接入（OpenAI / Claude Code / Codex）</h2>
+        <div class="muted" style="margin-bottom:8px">先在「网关密钥」页签发 <code>sk-scnet-...</code>，即可直接接入各类工具：</div>
+        <pre class="mono-sm" style="white-space:pre-wrap;margin:0"># OpenAI SDK / Cherry Studio / Cline / Cursor
+export OPENAI_BASE_URL=${esc(origin)}/v1
+export OPENAI_API_KEY=sk-scnet-...
+
+# Claude Code（原生支持 /v1/messages）
+export ANTHROPIC_BASE_URL=${esc(origin)}
+export ANTHROPIC_API_KEY=sk-scnet-...
+export ANTHROPIC_MODEL=${esc(st.default_model || 'SCNet-Max')}
+
+# OpenAI Codex（原生支持 /v1/responses）
+# base_url = "${esc(origin)}/v1", model = "${esc(st.default_model || 'SCNet-Max')}"</pre>
+      </div>
+      <div class="panel">
+        <h2>联网搜索联调（上游 bocha）</h2>
         <div class="row">
-          <input id="searchQ" placeholder="输入查询，例如：超算互联网 最新动态" />
+          <input id="searchQ" placeholder="输入查询，例如：国家超算互联网 SCNet-Max" />
           <input id="searchN" type="number" value="5" min="1" max="20" style="max-width:90px" />
           <button class="btn primary" onclick="runSearch()">搜索</button>
         </div>
         <div id="searchOut" class="search-results"></div>
       </div>
-      <div class="panel">
-        <h2>账号余额</h2>
-        ${accounts.length ? accounts.map((a) => `
-          <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(36,52,74,.5)">
-            <span>${esc(a.name)}</span>
-            <span class="mono-sm">${a.balance ? esc(a.balance.balance || '—') + ' CNY' : '未探测'}</span>
-            <span class="badge ${a.balance && a.balance.unpaid ? 'warn' : 'ok'}">${a.balance && a.balance.unpaid ? '欠费' : '正常'}</span>
-          </div>`).join('') : '<div class="empty">还没有账号</div>'}
-      </div>
     </div>`);
+}
+
+async function runCheckin(id, claimAll) {
+  try {
+    toast(claimAll ? '正在检索并领取全部客户端福利活动…' : '正在执行每日 Token 签到…');
+    const res = await api('/admin/api/checkin', {
+      method: 'POST',
+      body: JSON.stringify({ id: id || '', claim_all: Boolean(claimAll) }),
+    });
+    const summary = (res.results || []).map((r) => `${r.name}: ${(r.checkin && r.checkin.message) || r.error || '完成'}`).join('；');
+    toast(summary || '签到执行完成');
+    reload();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function probeAll() {
+  try {
+    toast('正在刷新全部账号免费额度与余额…');
+    await api('/admin/api/accounts/probe', { method: 'POST', body: JSON.stringify({}) });
+    toast('额度已刷新');
+    reload();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function toggleOnlyFree(id, enable) {
+  try {
+    toast(enable ? '正在开启上游「仅使用免费额度」保护…' : '正在关闭「仅使用免费额度」限制…');
+    await api('/admin/api/quota/policy', {
+      method: 'POST',
+      body: JSON.stringify({ id, enabled: Boolean(enable) }),
+    });
+    toast(enable ? '已开启仅使用免费额度（用尽返 434 不扣余额）' : '已允许免费额度耗尽后按余额计费');
+    reload();
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 async function runSearch() {
@@ -398,8 +500,8 @@ function accountBadge(a) {
 }
 function balanceCell(a) {
   if (!a.balance) return '<span class="muted">未探测</span>';
-  const owing = a.balance.unpaid ? ' <span class="badge warn">欠费</span>' : '';
-  return `${esc(a.balance.balance || '—')}${owing}`;
+  const owing = a.balance.unpaid ? ' <span class="badge warn">现金零/欠费</span>' : '';
+  return `${esc(a.balance.balance || '0.00')} CNY${owing}`;
 }
 function keyBadge(k) {
   return k.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge off">停用</span>';
@@ -408,24 +510,30 @@ function logBadge(status) {
   if (status >= 400) return `<span class="badge err">${status}</span>`;
   return `<span class="badge ok">${status || 200}</span>`;
 }
+function allOnlyFreeEnabled(a) {
+  if (!a.free_quota || !Array.isArray(a.free_quota.models) || !a.free_quota.models.length) return false;
+  return a.free_quota.models.every((g) => g.only_free === true);
+}
 
 function renderAccounts() {
   const accounts = state.data.accounts || [];
   const rows = accounts.map((a) => {
     const st = accountBadge(a);
     const bal = balanceCell(a);
+    const onlyFreeOn = allOnlyFreeEnabled(a);
     return `<tr>
-      <td><div>${esc(a.name)}</div><div class="mono-sm">${esc(a.id)}</div></td>
-      <td>${esc(a.userName || a.user_id || '—')}<div class="mono-sm">${esc(a.source)}</div></td>
-      <td>${esc(a.group)}</td>
-      <td class="mono-sm">${esc(a.login_mode || '—')}${a.has_password ? ' <span class="badge warn">密码</span>' : ''}</td>
-      <td>${st}</td>
-      <td>${bal}</td>
-      <td class="mono-sm">${esc(a.api_key_mask || '无凭据')}<div>${esc(a.key_source || '')}</div></td>
-      <td class="mono-sm">${a.has_session ? ago(a.session_at) : '无会话'}</td>
+      <td><div><b>${esc(a.name)}</b></div><div class="mono-sm">${esc(a.userName || a.user_id || a.id)} · ${esc(a.group)}</div></td>
+      <td class="mono-sm">${esc(a.login_mode || '—')}${a.has_password ? ' <span class="badge warn">密码续期</span>' : ''}</td>
+      <td>${st}${a.last_err ? `<div class="mono-sm" style="color:var(--bad);max-width:180px">${esc(a.last_err)}</div>` : ''}</td>
+      <td>${quotaMiniView(a.free_quota)}</td>
+      <td>${checkinBadge(a.checkin)}<div class="mono-sm">${esc(a.checkin ? (a.checkin.message || '') : '')}</div></td>
+      <td class="mono-sm">${bal}</td>
+      <td class="mono-sm">${esc(a.api_key_mask || '无凭据')}<div>${esc(a.key_source || '')} · ${a.has_session ? ago(a.session_at) : '无会话'}</div></td>
       <td style="white-space:nowrap">
-        <button class="btn small" onclick="accountAction('${esc(a.id)}','refresh')">刷新</button>
-        <button class="btn small" onclick="accountAction('${esc(a.id)}','probe')">探测</button>
+        <button class="btn small primary" onclick="runCheckin('${esc(a.id)}', false)">签到</button>
+        <button class="btn small" onclick="toggleOnlyFree('${esc(a.id)}', ${!onlyFreeOn})">${onlyFreeOn ? '解除仅免费' : '仅用免费'}</button>
+        <button class="btn small" onclick="accountAction('${esc(a.id)}','probe')">测额度</button>
+        <button class="btn small" onclick="accountAction('${esc(a.id)}','refresh')">重登</button>
         <button class="btn small" onclick="accountAction('${esc(a.id)}','${a.enabled ? 'disable' : 'enable'}')">${a.enabled ? '停用' : '启用'}</button>
         <button class="btn small danger" onclick="accountAction('${esc(a.id)}','delete')">删除</button>
       </td>
@@ -434,31 +542,31 @@ function renderAccounts() {
 
   const warn = (state.data.password_creds || 0) > 0 && !state.data.encrypted;
   mount('#tab-accounts', `
-    <h1>账号</h1>
-    <div class="sub">每个账号 = 一个 SCNet 登录态 + 自动创建的模型 API Key。支持 desktopToken / 账号密码 / 手机号验证码。</div>
-    ${warn ? `<div class="panel" style="border-color:rgba(245,185,66,.5)"><b style="color:var(--warn)">⚠ 已保存账号密码但状态文件未加密</b>
-      <div class="muted">密码以明文落盘。请在「设置」或 .env 配置 SCNET2API_MASTER_KEY 后执行 <code>scnet2api -seal -yes</code>。</div></div>` : ''}
+    <h1>账号与每日福利</h1>
+    <div class="sub">支持 Linux Docker 无头账号密码自动续期与每日 3000 万 Token 签到，也支持本机 SCNet 4.5.1 桌面端一键解密导入。</div>
+    ${warn ? `<div class="panel" style="border-color:rgba(245,185,66,.5)"><b style="color:var(--warn)">⚠ 已保存账号密码但状态文件未配置主密钥加密</b>
+      <div class="muted">建议在 Docker 环境变量或 <code>.env</code> 中设置 <code>SCNET2API_MASTER_KEY</code>（32 字节 hex），重启后自动以 AES-256-GCM 加密落盘。</div></div>` : ''}
     <div class="panel">
-      <h2>① desktopToken 登录</h2>
-      <label class="field"><span>desktopToken（桌面端 config.json 的 accessToken，或 SCNET_SESSION_TOKEN）</span>
-        <textarea id="addToken" placeholder="粘贴 accessToken…"></textarea></label>
+      <h2>① 账号密码登录（Linux Docker 推荐 · 自动续期 + 每日自动领 3000w Token）</h2>
       <div class="row">
-        <label class="field"><span>名称（可选）</span><input id="addName" placeholder="my-account" /></label>
-        <label class="field"><span>分组（可选）</span><input id="addGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="addAccount()">登录并取 Key</button>
-        <button class="btn" onclick="importDesktop()">从桌面端导入</button>
+        <label class="field"><span>SCNet 账号</span><input id="pwUser" placeholder="登录用户名" autocomplete="username" /></label>
+        <label class="field"><span>密码</span><input id="pwPass" type="password" placeholder="登录密码" autocomplete="current-password" /></label>
+        <label class="field"><span>备注名称（可选）</span><input id="pwName" placeholder="main-account" /></label>
+        <label class="field"><span>分组（可选）</span><input id="pwGroup" placeholder="default" /></label>
+        <button class="btn primary" onclick="addPasswordAccount()">登录并领福利</button>
       </div>
+      <div class="muted">密码按官方客户端内置 RSA 公钥加密传输，登录成功后自动换取长效令牌与模型 API Key 并执行今日签到。</div>
     </div>
     <div class="panel">
-      <h2>② 账号密码登录（可自动续期）</h2>
+      <h2>② desktopToken 登录 / 本机 SCNet 4.5.1 桌面端导入</h2>
+      <label class="field"><span>desktopToken（可选粘贴；本机已装 SCNet 4.5.1 时可直接点右侧「从桌面端导入」自动解密 config.json）</span>
+        <textarea id="addToken" placeholder="粘贴 desktopToken（eyJ...）"></textarea></label>
       <div class="row">
-        <label class="field"><span>账号</span><input id="pwUser" placeholder="登录账号" autocomplete="username" /></label>
-        <label class="field"><span>密码</span><input id="pwPass" type="password" placeholder="登录密码" autocomplete="current-password" /></label>
-        <label class="field"><span>名称（可选）</span><input id="pwName" placeholder="my-account" /></label>
-        <label class="field"><span>分组（可选）</span><input id="pwGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="addPasswordAccount()">登录并取 Key</button>
+        <label class="field"><span>名称（可选）</span><input id="addName" placeholder="desktop-account" /></label>
+        <label class="field"><span>分组（可选）</span><input id="addGroup" placeholder="default" /></label>
+        <button class="btn primary" onclick="addAccount()">用 Token 登录</button>
+        <button class="btn" onclick="importDesktop()">从本机桌面端导入 (4.5.1)</button>
       </div>
-      <div class="muted">密码会用客户端内置 RSA 公钥加密后提交；是否落盘取决于「设置 → 状态文件加密」。</div>
     </div>
     <div class="panel">
       <h2>③ 手机号验证码登录</h2>
@@ -466,17 +574,17 @@ function renderAccounts() {
         <label class="field"><span>手机号</span><input id="phoneNum" placeholder="11 位手机号" autocomplete="tel" /></label>
         <button class="btn" onclick="sendPhoneCode()">发送验证码</button>
         <label class="field"><span>验证码</span><input id="phoneCode" placeholder="短信验证码" /></label>
-        <label class="field"><span>名称（可选）</span><input id="phoneName" placeholder="my-account" /></label>
+        <label class="field"><span>名称（可选）</span><input id="phoneName" placeholder="phone-account" /></label>
         <label class="field"><span>分组（可选）</span><input id="phoneGroup" placeholder="default" /></label>
         <button class="btn primary" onclick="verifyPhone()">验证并添加</button>
       </div>
-      <div class="muted" id="phoneHint">验证码 5 分钟内有效；手机号登录只保存会话，不会保存密码。</div>
+      <div class="muted" id="phoneHint">验证码 5 分钟内有效；手机号登录仅保持当前会话，跨天自动签到推荐使用「① 账号密码登录」。</div>
     </div>
     <div class="panel">
-      <h2>账号列表</h2>
-      ${accounts.length ? `<table><thead><tr>
-        <th>账号</th><th>平台用户</th><th>分组</th><th>登录方式</th><th>状态</th><th>余额</th><th>模型 Key</th><th>会话</th><th>操作</th>
-      </tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">还没有账号。先在本机登录「计算服务」，再点「从桌面端导入」。</div>'}
+      <h2>账号池列表</h2>
+      ${accounts.length ? `<div style="overflow-x:auto"><table><thead><tr>
+        <th>账号 / 分组</th><th>登录方式</th><th>状态</th><th>免费 Token 额度</th><th>每日签到</th><th>钱包现金</th><th>模型凭据</th><th>操作</th>
+      </tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">还没有账号，请在上方添加账号密码或导入桌面端登录态。</div>'}
     </div>`);
 }
 
@@ -499,7 +607,7 @@ async function addPasswordAccount() {
   const password = $('#pwPass').value;
   if (!username || !password) return toast('请填写账号与密码', true);
   try {
-    toast('正在登录并创建模型 Key…');
+    toast('正在登录、签发模型 Key 并检查今日 3000w Token 福利…');
     const res = await api('/admin/api/accounts', {
       method: 'POST',
       body: JSON.stringify({ action: 'add', username, password, name: $('#pwName').value.trim(), group: $('#pwGroup').value.trim() }),
@@ -539,7 +647,7 @@ async function verifyPhone() {
 async function importDesktop() {
   try {
     const res = await api('/admin/api/import', { method: 'POST', body: JSON.stringify({}) });
-    toast(res.imported ? `已导入 ${res.imported} 个账号` : '没有新的登录态可导入');
+    toast(res.imported ? `已导入 ${res.imported} 个桌面端账号` : '桌面端账号已存在并完成同步');
     reload();
   } catch (e) { toast(e.message, true); }
 }
@@ -556,9 +664,10 @@ function renderKeys() {
   const keys = state.data.keys || [];
   const rows = keys.map((k) => `<tr>
     <td><div class="mono-sm">${esc(k.mask)}</div><div class="muted">${esc(k.name)}</div></td>
-    <td>${esc(k.group || '全部')}</td>
+    <td>${esc(k.group || '全部分组')}</td>
     <td>${keyBadge(k)}</td>
-    <td class="mono-sm">${k.requests}</td>
+    <td class="mono-sm">${num(k.requests)}</td>
+    <td class="mono-sm">${fmtTokens(k.tokens_in || 0)} / ${fmtTokens(k.tokens_out || 0)}</td>
     <td class="mono-sm">${k.last_used ? ago(k.last_used) : '—'}</td>
     <td style="white-space:nowrap">
       <button class="btn small" onclick="copyKey('${esc(k.key)}')">复制</button>
@@ -569,17 +678,17 @@ function renderKeys() {
 
   mount('#tab-keys', `
     <h1>网关密钥</h1>
-    <div class="sub">客户端用这些密钥访问本网关（OpenAI 的 Bearer / Anthropic 的 x-api-key）。</div>
+    <div class="sub">客户端使用这些密钥访问本网关（OpenAI 的 Authorization: Bearer / Anthropic 的 x-api-key）。</div>
     <div class="panel">
       <div class="row">
-        <label class="field"><span>名称</span><input id="keyName" placeholder="my-client" /></label>
-        <label class="field"><span>绑定分组（可选）</span><input id="keyGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="createKey()">签发密钥</button>
+        <label class="field"><span>密钥名称</span><input id="keyName" placeholder="claude-code / cherry-studio" /></label>
+        <label class="field"><span>绑定账号分组（可选，留空调度全池）</span><input id="keyGroup" placeholder="default" /></label>
+        <button class="btn primary" onclick="createKey()">签发网关密钥</button>
       </div>
     </div>
     <div class="panel">
-      <h2>密钥列表</h2>
-      ${keys.length ? `<table><thead><tr><th>密钥</th><th>分组</th><th>状态</th><th>请求</th><th>最近使用</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">还没有密钥</div>'}
+      <h2>已签发密钥</h2>
+      ${keys.length ? `<table><thead><tr><th>密钥</th><th>分组</th><th>状态</th><th>请求数</th><th>累计 Token（入 / 出）</th><th>最近使用</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">还没有签发网关密钥</div>'}
     </div>`);
 }
 
@@ -605,14 +714,14 @@ async function keyAction(key, action) {
 
 function priceBadge(m) {
   if (m.free) return '<span class="badge ok">免费</span>';
+  if (m.id === 'SCNet-Max' || m.id === 'GLM-5.3-Flash') return '<span class="badge ok">活动福利</span>';
   return `<span class="badge off">${esc(m.priceLabel || '计费')}</span>`;
 }
 
 function renderModels() {
   const models = state.models || [];
-  const using = new Set(models.filter((m) => m.id === state.defaultModel));
   const rows = models.map((m) => `<tr>
-    <td><div>${esc(m.name || m.id)}</div><div class="mono-sm">${esc(m.id)}</div></td>
+    <td><div><b>${esc(m.name || m.id)}</b>${m.id === state.defaultModel ? ' <span class="badge ok">默认</span>' : ''}</div><div class="mono-sm">${esc(m.id)}</div></td>
     <td class="mono-sm">${esc((m.brand || 'SCNetAI'))}</td>
     <td class="mono-sm">${m.contextWindow ? num(Math.round(m.contextWindow / 1024)) + 'K' : '—'}</td>
     <td class="mono-sm">${(m.protocols || []).map((p) => esc(p.replace('OPENAI_', 'O-'))).join(' · ')}</td>
@@ -622,17 +731,17 @@ function renderModels() {
   </tr>`).join('');
 
   mount('#tab-models', `
-    <h1>模型</h1>
-    <div class="sub">目录由上游动态下发；默认模型：<b>${esc(state.defaultModel)}</b></div>
+    <h1>模型目录</h1>
+    <div class="sub">目录由上游动态同步；当前默认模型：<b>${esc(state.defaultModel)}</b>（SCNet-Max 等 20+ 主力模型均原生支持 Chat / Responses / Anthropic 三协议）。</div>
     <div class="panel">
       <div class="row">
         <button class="btn primary" onclick="refreshModels()">从上游刷新目录</button>
-        <span class="muted" style="align-self:center">当前 ${models.length} 个模型</span>
+        <span class="muted" style="align-self:center">当前 ${models.length} 个可用模型</span>
       </div>
     </div>
     <div class="panel">
       <div style="max-height:560px;overflow:auto">
-      <table><thead><tr><th>模型</th><th>厂商</th><th>上下文</th><th>协议</th><th>价格</th><th>输入</th><th>默认</th></tr></thead><tbody>${rows}</tbody></table>
+      <table><thead><tr><th>模型</th><th>厂商</th><th>上下文</th><th>原生支持协议</th><th>计费/福利</th><th>输入模态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
     </div>`);
 }
@@ -668,11 +777,11 @@ function renderLogs() {
 
   if (!$('#logLimit')) {
     mount('#tab-logs', `
-      <h1>日志</h1>
-      <div class="sub">只记录元信息，不落对话内容。</div>
+      <h1>请求日志</h1>
+      <div class="sub">仅记录调用元数据与 Token 统计，不落任何对话正文。</div>
       <div class="panel">
         <div class="row">
-          <label class="field" style="max-width:160px"><span>条数</span>
+          <label class="field" style="max-width:160px"><span>显示条数</span>
             <select id="logLimit" onchange="loadLogs()">
               <option>100</option><option selected>200</option><option>500</option><option>1000</option>
             </select></label>
@@ -682,27 +791,33 @@ function renderLogs() {
       <div class="panel" id="logTable"></div>`);
   }
   mount('#logTable', logs.length
-    ? `<div style="max-height:600px;overflow:auto"><table><thead><tr><th>时间</th><th>端点</th><th>模型</th><th>账号</th><th>状态</th><th>耗时</th><th>token</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : '<div class="empty">暂无日志</div>');
+    ? `<div style="max-height:600px;overflow:auto"><table><thead><tr><th>时间</th><th>端点</th><th>模型</th><th>账号</th><th>状态</th><th>耗时</th><th>Token (入/出)</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : '<div class="empty">暂无请求日志</div>');
 }
 
 function renderSettings() {
   const s = state.data.settings || {};
   mount('#tab-settings', `
-    <h1>设置</h1>
-    <div class="sub">修改后立即生效并落盘。</div>
+    <h1>系统设置</h1>
+    <div class="sub">修改后立即生效并持久化到状态文件。</div>
     <div class="panel">
+      <h2>每日福利与额度保护</h2>
+      <label class="check"><input id="setAutoCheckin" type="checkbox" ${!s.disable_auto_checkin ? 'checked' : ''} />启用每日自动签到（按北京时间自动领取客户端每日 3000 万 Token 福利，失败自动重试）</label>
+      <label class="check"><input id="setEnforceOnlyFree" type="checkbox" ${s.enforce_only_free ? 'checked' : ''} />自动开启上游「仅使用免费额度」保护（免费额度用尽后返回 434 并自动换号，绝不扣除钱包现金）</label>
+    </div>
+    <div class="panel">
+      <h2>调度与路由</h2>
       <div class="row">
         <label class="field" style="max-width:150px"><span>请求超时（秒）</span><input id="setTimeout" type="number" value="${Number(s.request_timeout || 600)}" /></label>
-        <label class="field" style="max-width:130px"><span>最大重试</span><input id="setRetries" type="number" value="${Number(s.max_retries || 3)}" /></label>
-        <label class="field" style="max-width:130px"><span>日志保留</span><input id="setLogKeep" type="number" value="${Number(s.log_keep || 500)}" /></label>
-        <label class="field" style="max-width:150px"><span>探测周期（分）</span><input id="setProbe" type="number" value="${Number(s.probe_minutes || 15)}" /></label>
-        <label class="field" style="max-width:150px"><span>会话保活（分）</span><input id="setSession" type="number" value="${Number(s.session_minutes || 20)}" /></label>
+        <label class="field" style="max-width:130px"><span>最大换号重试</span><input id="setRetries" type="number" value="${Number(s.max_retries || 3)}" /></label>
+        <label class="field" style="max-width:130px"><span>日志保留条数</span><input id="setLogKeep" type="number" value="${Number(s.log_keep || 500)}" /></label>
+        <label class="field" style="max-width:150px"><span>额度探测周期（分）</span><input id="setProbe" type="number" value="${Number(s.probe_minutes || 15)}" /></label>
+        <label class="field" style="max-width:150px"><span>会话保活周期（分）</span><input id="setSession" type="number" value="${Number(s.session_minutes || 20)}" /></label>
       </div>
       <label class="field"><span>兜底模型（无法识别的模型名回落到它）</span><input id="setFallback" value="${esc(s.fallback_model || '')}" /></label>
-      <label class="field"><span>模型别名（JSON：{"gpt-4o":"SCNet-Max"}）</span><textarea id="setAliases">${esc(JSON.stringify(s.model_aliases || {}, null, 2))}</textarea></label>
+      <label class="field"><span>模型别名（JSON，如 {"gpt-4o":"SCNet-Max","claude-sonnet-4":"SCNet-Max"}）</span><textarea id="setAliases">${esc(JSON.stringify(s.model_aliases || {}, null, 2))}</textarea></label>
       <label class="field"><span>CORS 允许源（逗号分隔；留空 = 仅本机回环）</span><input id="setCORS" value="${esc(s.cors_origin || '')}" /></label>
-      <label class="field"><span>管理密码（留空表示不修改）</span><input id="setPassword" type="password" placeholder="${s.has_password ? '已设置' : '未设置'}" /></label>
+      <label class="field"><span>修改管理密码（留空表示保持不变）</span><input id="setPassword" type="password" placeholder="${s.has_password ? '已设置' : '未设置'}" /></label>
       <div class="row">
         <button class="btn primary" onclick="saveSettings()">保存设置</button>
         <button class="btn danger" onclick="resetStats()">重置统计</button>
@@ -712,9 +827,9 @@ function renderSettings() {
       <h2>运行信息</h2>
       <div class="mono-sm" style="line-height:1.9">
         版本：${esc(state.data.version || 'dev')}<br/>
-        状态文件：${state.data.master_key ? 'AES-256-GCM 加密' : '明文'}<br/>
+        状态文件加密：${state.data.master_key ? 'AES-256-GCM 已启用' : '明文（建议配置 SCNET2API_MASTER_KEY）'}<br/>
         模型目录更新：${fmtTime(state.data.models_updated)}<br/>
-        统计起始：${fmtTime((state.data.stats || {}).started_at)}
+        统计起始时间：${fmtTime((state.data.stats || {}).started_at)}
       </div>
     </div>`);
 }
@@ -731,13 +846,14 @@ async function saveSettings() {
     cors_origin: $('#setCORS').value.trim(),
     probe_minutes: Number($('#setProbe').value || 15),
     session_minutes: Number($('#setSession').value || 20),
+    disable_auto_checkin: !$('#setAutoCheckin').checked,
+    enforce_only_free: $('#setEnforceOnlyFree').checked,
   };
   const pw = $('#setPassword').value;
   if (pw) body.admin_password = pw;
   try {
     await api('/admin/api/settings', { method: 'POST', body: JSON.stringify(body) });
     if (pw) {
-      // 服务端在口令变更后已注销旧会话，这里用新口令重新换取会话。
       const res = await fetch('/admin/api/login', {
         method: 'POST',
         credentials: 'same-origin',

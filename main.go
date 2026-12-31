@@ -45,13 +45,18 @@ func main() {
 		allowOpen  = flag.Bool("allow-insecure", envBool("SCNET2API_ALLOW_INSECURE", false), "允许非回环监听但不设管理密码（不安全）")
 		seal       = flag.Bool("seal", false, "把状态文件立即重写为密文后退出（需 "+store.EnvMasterKey+"）")
 		sealYes    = flag.Bool("yes", false, "配合 -seal：确认执行不可逆的封存")
+		healthchk  = flag.Bool("healthcheck", false, "探测本机 /healthz 存活后退出（供 Docker HEALTHCHECK 使用）")
 		showVer    = flag.Bool("version", false, "打印版本后退出")
 	)
 	flag.Parse()
 
 	if *showVer {
-		fmt.Println("scnet2api", version)
+		fmt.Println("sc-max-api", version)
 		return
+	}
+	// 健康检查必须在 store.Open 与自动导入之前退出，避免探测子进程触碰状态文件。
+	if *healthchk {
+		os.Exit(runHealthcheck(*port))
 	}
 
 	if *dataPath == "" {
@@ -91,6 +96,20 @@ func main() {
 	srv := server.New(st)
 	srv.Version = version
 	srv.ClientDir = *clientDir
+	loopback := isLoopbackHost(*host)
+	srv.LoopbackOnly = loopback
+	srv.AllowInsecure = *allowOpen
+
+	if disableAuto := strings.TrimSpace(os.Getenv("SCNET_AUTO_CHECKIN")); disableAuto != "" {
+		enabled := envBool("SCNET_AUTO_CHECKIN", true)
+		st.UpdateSettings(func(s *store.Settings) { s.DisableAutoCheckin = !enabled })
+		_ = st.Save()
+	}
+	if strings.TrimSpace(os.Getenv("SCNET_ENFORCE_ONLY_FREE")) != "" {
+		enforce := envBool("SCNET_ENFORCE_ONLY_FREE", false)
+		st.UpdateSettings(func(s *store.Settings) { s.EnforceOnlyFree = enforce })
+		_ = st.Save()
+	}
 
 	if !*noImport {
 		autoImport(srv, *clientDir)
@@ -100,9 +119,10 @@ func main() {
 			ID: scnet.NewID("acct"), Name: "env-" + scnet.ShortHash(token), Source: "env",
 			DesktopToken: token, Enabled: true, Status: "unknown",
 		}
-		if isNew := st.UpsertAccount(acct); isNew {
+		isNew := st.UpsertAccount(acct)
+		_ = st.Save()
+		if isNew {
 			log.Printf("已从 SCNET_DESKTOP_TOKEN 添加账号 %s", acct.Name)
-			_ = st.Save()
 		}
 	}
 	if user := strings.TrimSpace(os.Getenv("SCNET_USERNAME")); user != "" {
@@ -111,9 +131,10 @@ func main() {
 				ID: scnet.NewID("acct"), Name: "env-" + user, Source: "env",
 				Username: user, Password: pw, Enabled: true, Status: "unknown",
 			}
-			if isNew := st.UpsertAccount(acct); isNew {
+			isNew := st.UpsertAccount(acct)
+			_ = st.Save()
+			if isNew {
 				log.Printf("已从 SCNET_USERNAME / SCNET_PASSWORD 添加账号 %s", acct.Name)
-				_ = st.Save()
 			}
 		}
 	}
@@ -128,20 +149,21 @@ func main() {
 
 	if *importOnly {
 		// 一次性导入模式：同步跑完即退，保持原行为。
-		ensureAccounts(srv)
+		ensureAccounts(context.Background(), srv)
 		runImport(srv)
 		return
 	}
 
-	// 非回环监听意味着网关已接入局域网 / 公网：管理面必须有密码，数据面必须已有密钥。
-	loopback := isLoopbackHost(*host)
+	// 非回环监听意味着网关已接入局域网 / 容器网络：管理面必须有密码。
+	// 若此时尚未创建任何网关密钥，仍允许容器完成冷启动以便管理员进入控制台配号和签发密钥；
+	// 数据面 /v1/* 在 LoopbackOnly=false 且无有效密钥时由 withAuth 对所有来源严格返回 503 setup_required。
 	if !loopback {
 		if !*allowOpen {
 			if st.Settings().AdminPassword == "" {
 				fatal("拒绝在 %s 上无管理密码启动：请设置 SCNET2API_ADMIN_PASSWORD 或 -admin-password，或显式 -allow-insecure", *host)
 			}
 			if !st.HasKeys() {
-				fatal("拒绝在 %s 上无网关密钥启动：请先在本机控制台创建密钥，或显式 -allow-insecure", *host)
+				log.Printf("ℹ 当前尚未签发网关 API 密钥：/v1/* 数据面已锁定（返回 503 setup_required），请登录控制台签发密钥或配置 SCNET2API_API_KEY")
 			}
 		} else {
 			log.Printf("⚠ -allow-insecure：管理面 / 数据面可能无鉴权暴露在 %s", *host)
@@ -167,20 +189,28 @@ func main() {
 		}
 		fatal("监听 %s 失败: %v%s\n若该端口被别的程序占用，可用 -port 换一个端口。", addr, err, hint)
 	}
-	log.Printf("SCNet2API %s 已启动: http://%s/", version, addr)
+	log.Printf("sc-max-api %s 已启动: http://%s/", version, addr)
 
-	// 账号准备与模型目录刷新放到端口绑定之后异步执行：这两步要打上游，
-	// 平台面（/acx）抖动时会挂满各自超时（45–90 秒），不能拖住端口的可用性。
-	// 就绪前的聊天请求会收到明确的「没有可用账号」错误，而不是端口根本连不上。
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	var bgWG sync.WaitGroup
+
+	// 账号准备、每日福利签到与模型目录刷新放到端口绑定之后异步执行。
+	bgWG.Add(1)
 	go func() {
-		ensureAccounts(srv)
-		refreshModels(srv)
+		defer bgWG.Done()
+		ensureAccounts(bgCtx, srv)
+		autoCheckinAll(bgCtx, srv)
+		refreshModels(bgCtx, srv)
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
-	go background(srv, st)
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		background(bgCtx, srv, st)
+	}()
 	go func() {
 		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fatal("HTTP 服务失败: %v", err)
@@ -189,11 +219,42 @@ func main() {
 
 	<-stop
 	log.Printf("正在关闭…")
+	bgCancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
-	_ = st.Save()
+
+	waitDone := make(chan struct{})
+	go func() {
+		bgWG.Wait()
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+	case <-time.After(5 * time.Second):
+		log.Printf("等待后台任务收尾超时，继续保存退出")
+	}
+	if err := st.Save(); err != nil {
+		log.Printf("退出保存状态文件失败: %v", err)
+	}
 	log.Printf("已退出")
+}
+
+// runHealthcheck 以短超时探测本机 /healthz，供容器 HEALTHCHECK 使用（零外部 curl/wget 依赖）。
+func runHealthcheck(port int) int {
+	client := &http.Client{Timeout: 3 * time.Second}
+	u := fmt.Sprintf("http://127.0.0.1:%d/healthz", port)
+	resp, err := client.Get(u)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "healthcheck failed: %v\n", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "healthcheck unexpected status: %d\n", resp.StatusCode)
+		return 1
+	}
+	return 0
 }
 
 // autoImport 从桌面端 config.json 导入登录态。
@@ -210,34 +271,31 @@ func autoImport(srv *server.Server, dir string) {
 }
 
 // ensureAccounts 在启动时补齐会话与模型 Key（并发受限）。
-func ensureAccounts(srv *server.Server) {
+func ensureAccounts(parent context.Context, srv *server.Server) {
 	accounts := srv.Store.Accounts()
 	if len(accounts) == 0 {
-		log.Printf("⚠ 当前没有账号：请在控制台「添加账号」粘贴 desktopToken，或先登录桌面端")
+		log.Printf("⚠ 当前没有账号：请在控制台「添加账号」登录，或通过 SCNET_USERNAME / SCNET_PASSWORD 注入")
 		return
 	}
 	sem := make(chan struct{}, 2)
 	var wg sync.WaitGroup
 	for _, a := range accounts {
-		if !a.Enabled {
+		if !a.Enabled || parent.Err() != nil {
 			continue
 		}
 		sem <- struct{}{}
 		wg.Add(1)
 		hasCred := a.APIKey != nil && a.APIKey.APIKey != ""
-		// 纯 Key 导入的账号（edge-key 之类）没有 desktopToken / 密码，
-		// 也就没有平台会话可续期——跳过即可，别当成错误刷日志。
 		canRenew := strings.TrimSpace(a.DesktopToken) != "" ||
-			(strings.TrimSpace(a.Username) != "" && strings.TrimSpace(a.Password) != "")
+			(strings.TrimSpace(a.Username) != "" && a.Password != "")
 		go func(id, name string, hasCred, canRenew bool) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 			defer cancel()
 			if hasCred {
-				// 已有 Key 的账号：只在会话过期时静默续期。
 				if canRenew {
-					if _, err := srv.EnsureSession(ctx, id, false); err != nil {
+					if _, err := srv.EnsureSession(ctx, id, false); err != nil && parent.Err() == nil {
 						log.Printf("账号 %s 会话续期失败: %v", name, err)
 					}
 				}
@@ -245,13 +303,44 @@ func ensureAccounts(srv *server.Server) {
 				return
 			}
 			if err := srv.PrepareAccount(ctx, id); err != nil {
-				log.Printf("账号 %s 准备失败: %v", name, err)
+				if parent.Err() == nil {
+					log.Printf("账号 %s 准备失败: %v", name, err)
+				}
 				return
 			}
 			log.Printf("账号 %s 已就绪", name)
 		}(a.ID, firstNonEmpty(a.Name, a.UserName, a.ID), hasCred, canRenew)
 	}
 	wg.Wait()
+}
+
+// autoCheckinAll 为所有启用且当日尚未完成签到的账号自动领取每日 3000 万 Token 福利。
+func autoCheckinAll(parent context.Context, srv *server.Server) {
+	if srv.Store.Settings().DisableAutoCheckin || parent.Err() != nil {
+		return
+	}
+	now := time.Now()
+	for _, a := range srv.Store.Accounts() {
+		if parent.Err() != nil {
+			return
+		}
+		if !server.NeedsAutoCheckin(a, now) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+		st, err := srv.CheckinAccount(ctx, a.ID, false)
+		cancel()
+		name := firstNonEmpty(a.Name, a.UserName, a.ID)
+		if err != nil {
+			if parent.Err() == nil {
+				log.Printf("账号 %s 自动签到失败（将在下一周期重试）: %v", name, err)
+			}
+			continue
+		}
+		if st != nil && st.ClaimedCount > 0 {
+			log.Printf("账号 %s 每日福利签到成功: %s", name, st.Message)
+		}
+	}
 }
 
 // warnPasswordStorage 提醒：保存了账号密码但状态文件未加密。
@@ -296,22 +385,24 @@ func runImport(srv *server.Server) {
 }
 
 // refreshModels 从上游拉取模型目录（失败时保留缓存）。
-func refreshModels(srv *server.Server) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func refreshModels(parent context.Context, srv *server.Server) {
+	if parent.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	models, err := srv.RefreshModels(ctx)
 	if err != nil {
-		log.Printf("模型目录刷新失败（沿用缓存 %d 个）: %v", len(srv.Store.Models()), err)
+		if parent.Err() == nil {
+			log.Printf("模型目录刷新失败（沿用缓存 %d 个）: %v", len(srv.Store.Models()), err)
+		}
 		return
 	}
 	log.Printf("模型目录已更新：%d 个模型，默认 %s", len(models), srv.Store.DefaultModel())
 }
 
-// background 启动会话保活、余额探测与周期落盘。
-//
-// 两个周期彼此独立：会话 20 分钟续期一次（JWT 30 分钟到期），
-// 余额探测按 settings.ProbeMinutes（0 = 关闭）。
-func background(srv *server.Server, st *store.Store) {
+// background 启动会话保活、每日福利补签、余额/免费额度探测与周期落盘。
+func background(parent context.Context, srv *server.Server, st *store.Store) {
 	sessionTick := time.NewTicker(10 * time.Minute)
 	defer sessionTick.Stop()
 
@@ -321,22 +412,37 @@ func background(srv *server.Server, st *store.Store) {
 
 	for {
 		select {
+		case <-parent.Done():
+			return
 		case <-sessionTick.C:
 			settings := st.Settings()
 			if settings.SessionMinutes > 0 {
-				sessionTick.Reset(time.Duration(settings.SessionMinutes) * time.Minute)
+				// 周期不超过 15 分钟，兼顾 JWT 30 分钟有效期与跨日自动签到响应速度。
+				interval := settings.SessionMinutes
+				if interval > 15 && !settings.DisableAutoCheckin {
+					interval = 15
+				}
+				sessionTick.Reset(time.Duration(interval) * time.Minute)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 			for _, a := range st.Accounts() {
-				if !a.Enabled || a.DesktopToken == "" {
+				if parent.Err() != nil {
+					break
+				}
+				canRenew := strings.TrimSpace(a.DesktopToken) != "" ||
+					(strings.TrimSpace(a.Username) != "" && a.Password != "")
+				if !a.Enabled || !canRenew {
 					continue
 				}
-				if _, err := srv.EnsureSession(ctx, a.ID, false); err != nil {
+				if _, err := srv.EnsureSession(ctx, a.ID, false); err != nil && parent.Err() == nil {
 					log.Printf("会话续期失败 %s: %v", a.Name, err)
 				}
 			}
+			autoCheckinAll(ctx, srv)
 			cancel()
-			_ = st.Save()
+			if err := st.Save(); err != nil {
+				log.Printf("后台保存状态失败: %v", err)
+			}
 		case <-probeTick.C:
 			settings := st.Settings()
 			if settings.ProbeMinutes > 0 {

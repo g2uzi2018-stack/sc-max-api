@@ -1,0 +1,31 @@
+services:
+  sc-max-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-max-api
+    restart: unless-stopped
+    # 默认仅绑定宿主机回环地址（配合 Nginx/Caddy TLS 反代或 SSH 隧道远程管理，防止明文暴露管理面）。
+    # 如在受控局域网内需直连，可将 SCNET2API_BIND_ADDR 改为 0.0.0.0（务必同时设置强管理密码与主密钥）。
+    ports:
+      - "${SCNET2API_BIND_ADDR:-127.0.0.1}:${SCNET2API_PORT:-10088}:10088"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SCNET2API_HOST: 0.0.0.0
+      SCNET2API_PORT: 10088
+      SCNET2API_DATA_PATH: /app/data/data.json
+      SCNET2API_ADMIN_PASSWORD: ${SCNET2API_ADMIN_PASSWORD:?请在 .env 中设置 SCNET2API_ADMIN_PASSWORD}
+      SCNET2API_MASTER_KEY: ${SCNET2API_MASTER_KEY:-}
+      SCNET2API_API_KEY: ${SCNET2API_API_KEY:-}
+      SCNET_USERNAME: ${SCNET_USERNAME:-}
+      SCNET_PASSWORD: ${SCNET_PASSWORD:-}
+      SCNET_DESKTOP_TOKEN: ${SCNET_DESKTOP_TOKEN:-}
+      SCNET_AUTO_CHECKIN: ${SCNET_AUTO_CHECKIN:-true}
+      SCNET_ENFORCE_ONLY_FREE: ${SCNET_ENFORCE_ONLY_FREE:-true}
+    # 默认使用 Docker 命名卷，自动继承镜像内 UID 10001 的读写权限（状态文件使用 .tmp + rename 原子写，必须挂载整个目录）。
+    # 若改用宿主机目录 bind mount（如 ./data:/app/data），请先在宿主机执行：mkdir -p ./data && chown -R 10001:10001 ./data
+    volumes:
+      - sc_max_api_data:/app/data
+
+volumes:
+  sc_max_api_data:

@@ -26,9 +26,19 @@
 package scnet
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
+
+// BeijingTZ 固定为东八区（UTC+8），用于签到自然日与活动/额度到期判定，
+// 不依赖宿主或精简容器的操作系统 tzdata。
+var BeijingTZ = time.FixedZone("CST", 8*3600)
+
+// BeijingDay 返回指定时刻对应的北京时间自然日（YYYY-MM-DD）。
+func BeijingDay(t time.Time) string {
+	return t.In(BeijingTZ).Format("2006-01-02")
+}
 
 // 协议常量。
 const (
@@ -170,6 +180,185 @@ func (s *Session) Clone() *Session {
 	return &cp
 }
 
+// ModelQuotaGrant 是单个模型的一条免费 Token 额度记录。
+type ModelQuotaGrant struct {
+	ID         string `json:"id,omitempty"`
+	Model      string `json:"model"`
+	Total      int64  `json:"total"`
+	Remain     int64  `json:"remain"`
+	Unit       string `json:"unit,omitempty"`
+	ValidTime  string `json:"valid_time,omitempty"`
+	ExpireTime string `json:"expire_time,omitempty"`
+	Status     string `json:"status,omitempty"`
+	OnlyFree   *bool  `json:"only_free,omitempty"`
+	Exhausted  bool   `json:"exhausted,omitempty"`
+}
+
+// Clone 返回副本。
+func (g ModelQuotaGrant) Clone() ModelQuotaGrant {
+	cp := g
+	if g.OnlyFree != nil {
+		v := *g.OnlyFree
+		cp.OnlyFree = &v
+	}
+	return cp
+}
+
+// Active 报告该额度记录在 now 时刻是否处于生效期。
+func (g ModelQuotaGrant) Active(now time.Time) bool {
+	if s := strings.ToLower(strings.TrimSpace(g.Status)); s != "" && s != "enable" && s != "enabled" && s != "normal" {
+		return false
+	}
+	if exp, ok := parseBeijingTime(g.ExpireTime, true); ok && now.After(exp) {
+		return false
+	}
+	if val, ok := parseBeijingTime(g.ValidTime, false); ok && now.Before(val) {
+		return false
+	}
+	return true
+}
+
+// FreeQuotaSummary 是账号级免费 Token 额度汇总。
+type FreeQuotaSummary struct {
+	AccountID     string            `json:"account_id,omitempty"`
+	TotalRemain   int64             `json:"total_remain"`
+	TotalPurchase int64             `json:"total_purchase"`
+	TotalUsed     int64             `json:"total_used"`
+	Models        []ModelQuotaGrant `json:"models,omitempty"`
+	CheckedAt     int64             `json:"checked_at,omitempty"`
+}
+
+// Clone 返回深拷贝。
+func (f *FreeQuotaSummary) Clone() *FreeQuotaSummary {
+	if f == nil {
+		return nil
+	}
+	cp := *f
+	if len(f.Models) > 0 {
+		cp.Models = make([]ModelQuotaGrant, len(f.Models))
+		for i, m := range f.Models {
+			cp.Models[i] = m.Clone()
+		}
+	}
+	return &cp
+}
+
+// ModelState 返回指定模型在 now 时刻的有效免费余量、是否出现过该模型记录、是否明确耗尽、以及“仅用免费额度”开关。
+func (f *FreeQuotaSummary) ModelState(modelID string, now time.Time) (remain int64, known bool, exhausted bool, onlyFree bool) {
+	modelID = strings.TrimSpace(modelID)
+	if f == nil || modelID == "" {
+		return 0, false, false, false
+	}
+	var sawActive bool
+	var explicitExhausted bool
+	for _, g := range f.Models {
+		if !strings.EqualFold(strings.TrimSpace(g.Model), modelID) {
+			continue
+		}
+		known = true
+		if g.OnlyFree != nil && *g.OnlyFree {
+			onlyFree = true
+		}
+		if g.Exhausted {
+			explicitExhausted = true
+		}
+		if g.Active(now) {
+			sawActive = true
+			if g.Remain > 0 {
+				remain += g.Remain
+			}
+		}
+	}
+	if !known {
+		return 0, false, false, false
+	}
+	if explicitExhausted || !sawActive || remain <= 0 {
+		return 0, true, true, onlyFree
+	}
+	return remain, true, false, onlyFree
+}
+
+// ActivityClaimItem 是单个客户端福利活动的检查 / 领取结果。
+type ActivityClaimItem struct {
+	ActivityCode string `json:"activity_code"`
+	ActivityName string `json:"activity_name,omitempty"`
+	Daily        bool   `json:"daily,omitempty"`
+	Status       string `json:"status"` // claimed / already / skipped / failed / ineligible
+	Message      string `json:"message,omitempty"`
+	EndTime      string `json:"end_time,omitempty"`
+}
+
+// CheckinStatus 是账号每日福利签到的最近状态。
+type CheckinStatus struct {
+	Day          string              `json:"day"`
+	SuccessDay   string              `json:"success_day,omitempty"`
+	Status       string              `json:"status"` // ok / partial / no_activity / error
+	ClaimedCount int                 `json:"claimed_count"`
+	AlreadyCount int                 `json:"already_count"`
+	CheckedAt    int64               `json:"checked_at"`
+	Message      string              `json:"message,omitempty"`
+	Items        []ActivityClaimItem `json:"items,omitempty"`
+}
+
+// Clone 返回深拷贝。
+func (c *CheckinStatus) Clone() *CheckinStatus {
+	if c == nil {
+		return nil
+	}
+	cp := *c
+	if len(c.Items) > 0 {
+		cp.Items = append([]ActivityClaimItem(nil), c.Items...)
+	}
+	return &cp
+}
+
+// parseBeijingTime 解析平台时间字符串（支持 RFC3339、YYYY-MM-DD HH:MM:SS、YYYY-MM-DDTHH:MM:SS、YYYY-MM-DD）。
+func parseBeijingTime(raw string, endOfDay bool) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	if isDigits(s) {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			if len(s) == 10 {
+				return time.Unix(n, 0).In(BeijingTZ), true
+			}
+			if len(s) == 13 {
+				return time.UnixMilli(n).In(BeijingTZ), true
+			}
+		}
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.999999999Z07:00"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.In(BeijingTZ), true
+		}
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02 15:04", "2006-01-02T15:04"} {
+		if t, err := time.ParseInLocation(layout, s, BeijingTZ); err == nil {
+			return t, true
+		}
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, BeijingTZ); err == nil {
+		if endOfDay {
+			return t.Add(24*time.Hour - time.Nanosecond), true
+		}
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Balance 是平台余额 / 额度视图。
 type Balance struct {
 	Balance     string `json:"balance,omitempty"`  // 账户可用余额（元）
@@ -239,8 +428,10 @@ type Account struct {
 	SearchKey   string      `json:"search_key,omitempty"`
 	SearchKeyAt int64       `json:"search_key_at,omitempty"`
 
-	Balance *Balance  `json:"balance,omitempty"`
-	User    *UserInfo `json:"user,omitempty"`
+	Balance   *Balance          `json:"balance,omitempty"`
+	FreeQuota *FreeQuotaSummary `json:"free_quota,omitempty"`
+	Checkin   *CheckinStatus    `json:"checkin,omitempty"`
+	User      *UserInfo         `json:"user,omitempty"`
 
 	LastUsed int64  `json:"last_used"`
 	LastErr  string `json:"last_err"`
@@ -279,6 +470,8 @@ func (a *Account) Clone() *Account {
 	cp.Session = a.Session.Clone()
 	cp.APIKey = a.APIKey.Clone()
 	cp.Balance = a.Balance.Clone()
+	cp.FreeQuota = a.FreeQuota.Clone()
+	cp.Checkin = a.Checkin.Clone()
 	if a.User != nil {
 		u := *a.User
 		cp.User = &u
@@ -296,6 +489,7 @@ func (a *Account) MergeFrom(ex *Account) {
 		return
 	}
 	a.ID = ex.ID
+	a.Enabled = ex.Enabled
 	a.Failures = ex.Failures
 	a.LastUsed = ex.LastUsed
 	a.LastErr = ex.LastErr
@@ -310,6 +504,12 @@ func (a *Account) MergeFrom(ex *Account) {
 	}
 	if a.Balance == nil {
 		a.Balance = ex.Balance.Clone()
+	}
+	if a.FreeQuota == nil {
+		a.FreeQuota = ex.FreeQuota.Clone()
+	}
+	if a.Checkin == nil {
+		a.Checkin = ex.Checkin.Clone()
 	}
 	if a.User == nil && ex.User != nil {
 		u := *ex.User
