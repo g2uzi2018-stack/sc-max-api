@@ -104,7 +104,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 20px;
+    padding: 0 clamp(18px, 2.2vw, 34px) 0 20px;
     background: var(--glass);
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
@@ -248,8 +248,8 @@
   main {
     flex: 1;
     min-width: 0;
-    padding: 26px 28px 64px;
-    max-width: 1280px;
+    width: 100%;
+    padding: 22px clamp(18px, 2.2vw, 34px) 48px;
   }
 
   /* 标题与文案 */
@@ -285,7 +285,16 @@
 
   /* 卡片与面板 */
   .grid { display: grid; gap: 14px; }
-  .cards { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
+  .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1279px) {
+    .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .cards { grid-template-columns: 1fr; }
+  }
   .card {
     background: var(--surface);
     border: 1px solid var(--line);
@@ -379,7 +388,23 @@
   }
 
   .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (min-width: 1720px) {
+    .split { grid-template-columns: 1.25fr 0.95fr; }
+  }
   .split > .panel { margin-top: 16px; }
+
+  .settings-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 16px; }
+  .settings-grid > .panel { margin-top: 0; }
+  @media (min-width: 1360px) {
+    .settings-grid {
+      grid-template-columns: minmax(0, 1.4fr) minmax(360px, 0.9fr);
+      grid-template-rows: auto 1fr;
+      align-items: start;
+    }
+    .settings-routing { grid-column: 1; grid-row: 1 / span 2; }
+    .settings-welfare { grid-column: 2; grid-row: 1; }
+    .settings-runtime { grid-column: 2; grid-row: 2; }
+  }
 
   /* 表格 */
   .table-wrap {
@@ -389,7 +414,8 @@
     padding: 0 4px;
   }
   .table-scroll {
-    max-height: 580px;
+    max-height: calc(100vh - 280px);
+    min-height: 320px;
     overflow: auto;
   }
   table {
@@ -758,6 +784,9 @@
   .quota-model { font-family: var(--mono); font-weight: 600; color: var(--text); white-space: nowrap; }
   .quota-meta { font-family: var(--mono); font-size: 11.5px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .acct-ops { display: grid; grid-template-columns: repeat(3, max-content); gap: 5px; align-items: center; }
+  @media (min-width: 1680px) {
+    .acct-ops { grid-template-columns: repeat(6, max-content); gap: 6px; }
+  }
   .bar {
     height: 6px;
     border-radius: 999px;
@@ -779,18 +808,34 @@
     padding: 13px 0;
     border-top: 1px solid var(--line);
     display: grid;
-    grid-template-columns: minmax(160px, 1fr) minmax(240px, 2fr) minmax(150px, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(180px, 0.9fr) minmax(280px, 2.4fr) minmax(160px, 0.9fr);
+    gap: 20px;
     align-items: center;
+  }
+  @media (min-width: 1680px) {
+    .acct-overview-row .quota-list {
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 10px 24px;
+    }
   }
 
   /* 代码块与一键复制 */
-  .snippet-list { display: grid; gap: 10px; }
+  .snippet-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+    gap: 10px;
+    align-items: stretch;
+  }
   .snippet-card {
+    display: flex;
+    flex-direction: column;
     background: var(--surface-soft);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     overflow: hidden;
+  }
+  .snippet-card pre {
+    flex: 1;
   }
   .snippet-head {
     display: flex;
@@ -1273,7 +1318,7 @@ async function copyText(text) {
   ta.setAttribute('readonly', '');
   ta.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;outline:none;opacity:0.01;font-size:16px;';
   document.body.appendChild(ta);
-  ta.focus();
+  ta.focus({ preventScroll: true });
   ta.select();
   ta.setSelectionRange(0, val.length);
   let ok = false;
@@ -1461,6 +1506,7 @@ function switchTab(tab) {
   });
   $$('main > section').forEach((s) => s.classList.add('hidden'));
   $('#tab-' + tab).classList.remove('hidden');
+  window.scrollTo(0, 0);
   render();
   if (tab === 'logs') loadLogs();
   if (tab === 'overview' && state.data) loadOverview();
@@ -2602,7 +2648,8 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="panel">
+    <div class="settings-grid">
+    <div class="panel settings-welfare">
       <h2>每日福利与额度保护</h2>
       <div class="switch-list">
         <label class="switch-row" for="setAutoCheckin">
@@ -2628,7 +2675,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel settings-routing">
       <h2>调度与路由</h2>
       <div class="row" style="margin-bottom:14px">
         <label class="field"><span>请求超时（秒）</span><input id="setTimeout" type="number" min="1" value="${Number(s.request_timeout || 600)}" /></label>
@@ -2657,7 +2704,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel settings-runtime">
       <h2>运行信息</h2>
       <div class="kv-list">
         <div class="kv-row"><span class="kv-k">版本</span><span class="kv-v">${esc(state.data.version || 'dev')}</span></div>
@@ -2665,6 +2712,7 @@ function renderSettings() {
         <div class="kv-row"><span class="kv-k">模型目录更新</span><span class="kv-v">${fmtTime(state.data.models_updated)}</span></div>
         <div class="kv-row"><span class="kv-k">统计起始时间</span><span class="kv-v">${fmtTime((state.data.stats || {}).started_at)}</span></div>
       </div>
+    </div>
     </div>`);
 
   bindPasswordToggle($('#setPassword'), $('#setPwToggle'));
