@@ -2544,6 +2544,11 @@ function ensureLogsShell() {
   });
   $('#logRefreshBtn').addEventListener('click', (e) => loadLogs(e.currentTarget));
 }
+const ENDPOINT_PATHS = {
+  chat: '/v1/chat/completions',
+  messages: '/v1/messages',
+  responses: '/v1/responses',
+};
 function renderLogs() {
   ensureLogsShell();
   const logs = state.logs || [];
@@ -2555,7 +2560,8 @@ function renderLogs() {
     if (stFilter === 'err' && code < 400) return false;
     if (stFilter === 'sse' && !l.stream) return false;
     if (q) {
-      const hay = `${l.endpoint || ''} ${l.model || ''} ${l.account || ''} ${code} ${l.err || ''}`.toLowerCase();
+      const epPath = ENDPOINT_PATHS[l.endpoint] || '';
+      const hay = `${l.endpoint || ''} ${epPath} ${l.stream ? 'sse stream' : ''} ${l.model || ''} ${l.account || ''} ${code} ${l.err || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
