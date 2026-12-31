@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        GO_IMAGE: ${GO_IMAGE:-golang:1.24-alpine}
+        ALPINE_IMAGE: ${ALPINE_IMAGE:-alpine:3.21}
     container_name: sc-max-api
     restart: unless-stopped
     # 默认仅绑定宿主机回环地址（配合 Nginx/Caddy TLS 反代或 SSH 隧道远程管理，防止明文暴露管理面）。
