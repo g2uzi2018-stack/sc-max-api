@@ -1195,7 +1195,7 @@ const state = {
   logQuery: '',
   logStatus: 'all',
   lastCreatedKey: null,
-  searchState: { query: '', count: 5, items: null, error: '' },
+  searchState: { query: '', count: 5, items: null, error: '', loading: false },
   phoneChallenge: null,
   phoneHint: '验证码 5 分钟内有效；手机号登录仅保持当前会话，跨天自动签到推荐使用「账号密码登录」。',
 };
@@ -1271,9 +1271,11 @@ async function copyText(text) {
   const ta = document.createElement('textarea');
   ta.value = val;
   ta.setAttribute('readonly', '');
-  ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+  ta.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;outline:none;opacity:0.01;font-size:16px;';
   document.body.appendChild(ta);
+  ta.focus();
   ta.select();
+  ta.setSelectionRange(0, val.length);
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { ok = false; }
   document.body.removeChild(ta);
@@ -1592,6 +1594,10 @@ function renderSearchResults() {
   const out = $('#searchOut');
   if (!out) return;
   const ss = state.searchState;
+  if (ss.loading) {
+    mount(out, '<div class="empty" style="padding:22px">正在通过上游 bocha 搜索…</div>');
+    return;
+  }
   if (ss.error) {
     mount(out, `<div class="empty">${esc(ss.error)}</div>`);
     return;
@@ -1721,7 +1727,7 @@ function renderOverview() {
             <input id="searchQ" placeholder="输入关键词，例如：国家超算互联网 SCNet-Max" value="${esc(prevQ)}" />
           </div>
           <input id="searchN" type="number" value="${esc(prevN)}" min="1" max="20" style="flex:0 0 78px;min-width:70px;text-align:center" aria-label="返回条数" />
-          <button class="btn primary" id="searchBtn" type="button" data-act="run-search">搜索</button>
+          <button class="btn primary" id="searchBtn" type="button" data-act="run-search" ${state.searchState.loading ? 'disabled' : ''}>${state.searchState.loading ? '<span class="spinner" aria-hidden="true"></span><span>搜索</span>' : '搜索'}</button>
         </div>
         <div id="searchOut" class="search-results"></div>
       </div>
@@ -1799,11 +1805,16 @@ async function toggleOnlyFree(id, enable, btn) {
   await withBusy(btn, async () => {
     try {
       toast(enable ? '正在开启上游「仅使用免费额度」保护…' : '正在解除「仅使用免费额度」限制…', 'info');
-      await api('/admin/api/quota/policy', {
+      const res = await api('/admin/api/quota/policy', {
         method: 'POST',
         body: JSON.stringify({ id, enabled: Boolean(enable) }),
       });
-      toast(enable ? '已开启仅使用免费额度（用尽返 434 不扣余额）' : '已允许免费额度耗尽后按余额计费');
+      const stillAllOn = res && res.account ? allOnlyFreeEnabled(res.account) : false;
+      if (!enable && stillAllOn && state.data && state.data.settings && state.data.settings.enforce_only_free) {
+        toast('全局「自动开启仅用免费额度」已启用，如需解除请先在「系统设置」关闭该开关', 'info');
+      } else {
+        toast(enable ? '已开启仅使用免费额度（用尽返 434 不扣余额）' : '已允许免费额度耗尽后按余额计费');
+      }
       await reload();
     } catch (e) {
       if (e.message !== '需要管理口令') toast(e.message, true);
@@ -1822,9 +1833,10 @@ async function runSearch(btn) {
     if (qEl) qEl.focus();
     return;
   }
+  state.searchState.loading = true;
+  state.searchState.error = '';
+  renderSearchResults();
   await withBusy(btn, async () => {
-    const out = $('#searchOut');
-    if (out) mount(out, '<div class="empty" style="padding:18px">正在通过上游 bocha 搜索…</div>');
     try {
       const res = await api('/admin/api/search', {
         method: 'POST',
@@ -1832,12 +1844,18 @@ async function runSearch(btn) {
       });
       state.searchState.items = res.items || [];
       state.searchState.error = '';
-      renderSearchResults();
     } catch (e) {
       state.searchState.items = null;
       state.searchState.error = e.message;
-      renderSearchResults();
       if (e.message !== '需要管理口令') toast(e.message, true);
+    } finally {
+      state.searchState.loading = false;
+      renderSearchResults();
+      const sb = $('#searchBtn');
+      if (sb && !sb.dataset.busy) {
+        sb.disabled = false;
+        sb.textContent = '搜索';
+      }
     }
   });
 }
