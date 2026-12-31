@@ -2,150 +2,1113 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light" />
 <title>SC-Max-API 控制台</title>
 <style>
   :root {
-    --bg: #0b1016;
-    --bg-soft: #111823;
-    --panel: #131c28;
-    --panel-2: #17222f;
-    --line: #24344a;
-    --text: #e6edf6;
-    --muted: #8ea1b8;
-    --accent: #35d6c0;
-    --accent-2: #4aa8ff;
-    --warn: #f5b942;
-    --bad: #ff6b6b;
-    --good: #3ddc84;
+    --bg: #F5F5F7;
+    --surface: #FFFFFF;
+    --surface-soft: #FAFAFC;
+    --fill: #F2F2F7;
+    --fill-hover: #E8E8ED;
+    --line: rgba(0, 0, 0, 0.06);
+    --line-strong: #E5E5EA;
+    --line-input: #D2D2D7;
+    --text: #1D1D1F;
+    --text-secondary: #6E6E73;
+    --text-tertiary: #86868B;
+    --accent: #0071E3;
+    --accent-hover: #0077ED;
+    --accent-active: #0062C4;
+    --accent-soft: #EBF5FF;
+    --good: #248A3D;
+    --good-bg: #E8F8EC;
+    --good-line: rgba(36, 138, 61, 0.22);
+    --warn: #B25000;
+    --warn-bg: #FFF4E5;
+    --warn-line: rgba(178, 80, 0, 0.22);
+    --bad: #D70015;
+    --bad-bg: #FFECEB;
+    --bad-line: rgba(215, 0, 21, 0.22);
+    --switch-on: #34C759;
+    --glass: rgba(255, 255, 255, 0.76);
+    --glass-strong: rgba(255, 255, 255, 0.90);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.05);
+    --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 10px rgba(0, 0, 0, 0.06);
+    --radius-sm: 8px;
     --radius: 12px;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+    --topbar-h: 58px;
+    --sidebar-w: 224px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --mono: SFMono-Regular, ui-monospace, Menlo, Consolas, monospace;
   }
+
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
-    background: radial-gradient(1200px 600px at 80% -10%, #163044 0%, var(--bg) 55%) fixed;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
     color: var(--text);
-    font: 14px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(ellipse 85% 380px at 50% -110px, rgba(0, 113, 227, 0.055), rgba(245, 245, 247, 0) 70%) no-repeat,
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  a { color: var(--accent-2); text-decoration: none; }
-  code, .mono { font-family: var(--mono); }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  code {
+    background: var(--fill);
+    color: var(--text);
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 12.5px;
+  }
+
+  .hidden { display: none !important; }
+  .grow { flex: 1; min-width: 8px; }
+  .muted { color: var(--text-secondary); }
+  .weak { color: var(--text-tertiary); }
+  .mono-sm {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 图标 */
+  .ico {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    display: inline-block;
+    vertical-align: -3px;
+  }
+  .ico-sm { width: 14px; height: 14px; vertical-align: -2px; }
+  .ico-lg { width: 20px; height: 20px; }
+
+  /* 顶栏毛玻璃 */
   header.top {
-    display: flex; align-items: center; gap: 14px;
-    padding: 14px 22px; border-bottom: 1px solid var(--line);
-    background: rgba(11,16,22,.82); backdrop-filter: blur(10px);
-    position: sticky; top: 0; z-index: 10;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 20px;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.07);
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
-  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-  .brand small { color: var(--muted); font-weight: 500; margin-left: 6px; }
-  .grow { flex: 1; }
-  .layout { display: flex; min-height: calc(100vh - 57px); }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 650;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    background: linear-gradient(155deg, #2D8CFF 0%, #0071E3 55%, #0058B6 100%);
+    box-shadow: 0 2px 6px rgba(0, 113, 227, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    flex: 0 0 auto;
+  }
+  .ver-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: rgba(118, 118, 128, 0.10);
+    padding: 2px 7px;
+    border-radius: 999px;
+    letter-spacing: 0;
+  }
+  .ver-pill:empty { display: none; }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .conn-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+    max-width: 340px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid transparent;
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+  }
+  .conn-pill .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    background: currentColor;
+  }
+  .conn-pill.ok { background: var(--good-bg); color: var(--good); border-color: var(--good-line); }
+  .conn-pill.err { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
+  .conn-pill.off { background: var(--fill); color: var(--text-secondary); border-color: var(--line); }
+
+  /* 布局与侧边栏毛玻璃 */
+  .layout {
+    display: flex;
+    min-height: calc(100vh - var(--topbar-h));
+  }
   nav.side {
-    width: 196px; padding: 18px 12px; border-right: 1px solid var(--line);
-    background: rgba(17,24,35,.55); position: sticky; top: 57px; height: calc(100vh - 57px);
+    width: var(--sidebar-w);
+    flex: 0 0 var(--sidebar-w);
+    position: sticky;
+    top: var(--topbar-h);
+    height: calc(100vh - var(--topbar-h));
+    padding: 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .nav-group-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 4px 12px 6px;
   }
   nav.side button {
-    display: block; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 4px;
-    background: transparent; border: 0; color: var(--muted); border-radius: 9px;
-    cursor: pointer; font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-align: left;
+    padding: 9px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease;
   }
-  nav.side button:hover { background: var(--panel-2); color: var(--text); }
-  nav.side button.active { background: linear-gradient(90deg, rgba(53,214,192,.16), transparent); color: var(--accent); font-weight: 600; }
-  main { flex: 1; padding: 22px 26px 60px; max-width: 1280px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  h2 { font-size: 16px; margin: 0 0 12px; }
-  .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  nav.side button:hover {
+    background: rgba(0, 0, 0, 0.045);
+    color: var(--text);
+  }
+  nav.side button.active {
+    background: rgba(0, 113, 227, 0.10);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  nav.side button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.25);
+  }
+  .nav-foot {
+    margin-top: auto;
+    padding: 12px 12px 2px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+    line-height: 1.5;
+  }
+
+  main {
+    flex: 1;
+    min-width: 0;
+    padding: 26px 28px 64px;
+    max-width: 1280px;
+  }
+
+  /* 标题与文案 */
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    margin: 0;
+    color: var(--text);
+  }
+  h2 {
+    font-size: 15.5px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    margin: 0 0 12px;
+    color: var(--text);
+  }
+  .sub {
+    color: var(--text-secondary);
+    font-size: 13.5px;
+    margin-top: 5px;
+    line-height: 1.5;
+  }
+
+  /* 卡片与面板 */
   .grid { display: grid; gap: 14px; }
   .cards { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
   .card {
-    background: linear-gradient(180deg, var(--panel), var(--bg-soft));
-    border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 16px 18px;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
   }
-  .card .label { color: var(--muted); font-size: 12px; letter-spacing: .4px; text-transform: uppercase; }
-  .card .value { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
-  .card .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .panel { background: var(--bg-soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 16px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  td { padding: 9px 10px; border-bottom: 1px solid rgba(36,52,74,.5); vertical-align: middle; }
-  tr:hover td { background: rgba(23,34,47,.6); }
-  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid transparent; white-space: nowrap; }
-  .ok { color: var(--good); border-color: rgba(61,220,132,.35); background: rgba(61,220,132,.08); }
-  .err { color: var(--bad); border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.08); }
-  .warn { color: var(--warn); border-color: rgba(245,185,66,.35); background: rgba(245,185,66,.08); }
-  .off { color: var(--muted); border-color: var(--line); background: rgba(142,161,184,.06); }
+  .card:hover {
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 10px 26px rgba(0, 0, 0, 0.055);
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card .label {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 550;
+    letter-spacing: -0.01em;
+  }
+  .card-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--fill);
+    color: var(--text-secondary);
+  }
+  .card-icon.blue { background: var(--accent-soft); color: var(--accent); }
+  .card-icon.green { background: var(--good-bg); color: var(--good); }
+  .card-icon.orange { background: var(--warn-bg); color: var(--warn); }
+  .card .value {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    color: var(--text);
+  }
+  .card .value.accent { color: var(--accent); }
+  .card .hint {
+    color: var(--text-tertiary);
+    font-size: 12px;
+    margin-top: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    margin-top: 16px;
+    box-shadow: var(--shadow-card);
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .panel-head h2 { margin: 0; }
+  .panel-warn {
+    border-color: var(--warn-line);
+    background: var(--warn-bg);
+    color: var(--warn);
+    box-shadow: none;
+  }
+  .panel-warn .muted { color: #8A3F00; }
+  .panel-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--accent-soft);
+    border: 1px solid rgba(0, 113, 227, 0.20);
+    color: #004E9E;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    margin-top: 16px;
+    font-size: 13px;
+  }
+
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .split > .panel { margin-top: 16px; }
+
+  /* 表格 */
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+  .table-scroll {
+    max-height: 580px;
+    overflow: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    text-align: left;
+    color: var(--text-tertiary);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    padding: 9px 10px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap;
+  }
+  td {
+    padding: 11px 10px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+    color: var(--text);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: rgba(0, 0, 0, 0.018); }
+
+  /* 徽章 */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8.5px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 550;
+    line-height: 1.4;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .badge.ok { color: var(--good); background: var(--good-bg); border-color: var(--good-line); }
+  .badge.err { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+  .badge.off { color: var(--text-secondary); background: var(--fill); border-color: var(--line); }
+  .badge.info { color: var(--accent); background: var(--accent-soft); border-color: rgba(0, 113, 227, 0.18); }
+  .badge.mini { font-size: 10.5px; padding: 1px 6px; }
+
+  .proto-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .proto-chip {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: var(--fill);
+    border: 1px solid var(--line);
+    padding: 1px 6px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+
+  /* 按钮与 Loading 状态 */
   .btn {
-    cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--panel-2); color: var(--text); padding: 7px 12px; font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    border-radius: 9px;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.2;
+    padding: 7.5px 13px;
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease, opacity 0.15s ease;
   }
-  .btn:hover { border-color: var(--accent); color: var(--accent); }
-  .btn.primary { background: linear-gradient(135deg, #27bba8, #2f8fe0); border-color: transparent; color: #04121a; font-weight: 700; }
-  .btn.primary:hover { filter: brightness(1.08); color: #04121a; }
-  .btn.danger:hover { border-color: var(--bad); color: var(--bad); }
-  .btn.small { padding: 4px 8px; font-size: 12px; }
+  .btn:hover:not(:disabled) { background: #F5F5F7; border-color: rgba(0, 0, 0, 0.16); }
+  .btn:active:not(:disabled) { transform: scale(0.98); background: var(--fill-hover); }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.24); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .btn.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(0, 113, 227, 0.25);
+  }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); color: #FFFFFF; }
+  .btn.primary:active:not(:disabled) { background: var(--accent-active); }
+
+  .btn.subtle {
+    background: var(--fill);
+    border-color: transparent;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .btn.subtle:hover:not(:disabled) { background: var(--fill-hover); }
+
+  .btn.danger {
+    color: var(--bad);
+    border-color: rgba(215, 0, 21, 0.18);
+    background: var(--surface);
+  }
+  .btn.danger:hover:not(:disabled) {
+    background: var(--bad-bg);
+    border-color: rgba(215, 0, 21, 0.30);
+    color: var(--bad);
+  }
+  .btn.danger-solid {
+    background: var(--bad);
+    border-color: transparent;
+    color: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(215, 0, 21, 0.28);
+  }
+  .btn.danger-solid:hover:not(:disabled) { background: #BF0013; color: #FFFFFF; }
+
+  .btn.small { padding: 5px 9.5px; font-size: 12px; border-radius: 7.5px; }
+  .btn.xs { padding: 3.5px 8px; font-size: 11.5px; border-radius: 6.5px; }
+  .btn.icon-only { padding: 6px; width: 32px; height: 32px; }
+
+  .btn-group { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  .spinner {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    animation: spin 0.65s linear infinite;
+    display: inline-block;
+    flex: 0 0 auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 表单控件 */
   input, select, textarea {
-    background: #0e151e; border: 1px solid var(--line); color: var(--text);
-    border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--text);
+    background: #FFFFFF;
+    border: 1px solid var(--line-input);
+    border-radius: 10px;
+    padding: 8.5px 11px;
+    width: 100%;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    appearance: none;
+    -webkit-appearance: none;
   }
-  input[type="checkbox"] { width: auto; margin-right: 8px; accent-color: var(--accent); }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent-2); }
-  textarea { min-height: 84px; font-family: var(--mono); font-size: 12px; }
-  label.field { display: block; margin-bottom: 10px; }
-  label.field span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-  label.check { display: flex; align-items: center; margin-bottom: 10px; cursor: pointer; font-size: 13px; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-  .row > * { flex: 1; min-width: 140px; }
-  .row .btn { flex: 0 0 auto; }
-  .muted { color: var(--muted); }
-  .mono-sm { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .bar { height: 6px; border-radius: 99px; background: #1d2a3a; overflow: hidden; margin-top: 4px; }
-  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-  .quota-list { display: grid; gap: 6px; min-width: 200px; }
-  .toast {
-    position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 440px;
-    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
-    padding: 12px 16px; border-radius: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.5);
-    opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none;
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236E6E73' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    padding-right: 30px;
+    cursor: pointer;
   }
-  .toast.show { opacity: 1; transform: none; }
-  .toast.bad { border-left-color: var(--bad); }
-  .empty { padding: 26px; text-align: center; color: var(--muted); }
-  .hidden { display: none !important; }
-  .login-gate {
-    position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
-    background: rgba(6,9,13,.86); backdrop-filter: blur(4px);
+  input::placeholder, textarea::placeholder { color: #A1A1A6; }
+  input:hover, select:hover, textarea:hover { border-color: #B8B8BF; }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.18);
   }
-  .login-gate .box { width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  textarea {
+    min-height: 92px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    resize: vertical;
+  }
+
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > span {
+    display: block;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 550;
+    margin-bottom: 5px;
+  }
+  .field-wrap { position: relative; display: flex; align-items: center; }
+  .field-wrap input { padding-right: 38px; }
+  .field-wrap.has-lead input { padding-left: 34px; }
+  .field-lead {
+    position: absolute;
+    left: 11px;
+    color: var(--text-tertiary);
+    pointer-events: none;
+    display: inline-flex;
+  }
+  .field-action {
+    position: absolute;
+    right: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-tertiary);
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .field-action:hover { background: var(--fill); color: var(--text); }
+  .field-action:focus-visible { outline: none; box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.25); }
+
+  .field-error {
+    color: var(--bad);
+    font-size: 12px;
+    margin-top: 5px;
+    min-height: 16px;
+  }
+  .field-error:empty { display: none; }
+
+  .row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .row > .field { flex: 1; min-width: 145px; margin-bottom: 0; }
+  .row > input, .row > select { flex: 1; min-width: 145px; }
+  .row > .btn { flex: 0 0 auto; }
+
+  /* iOS / macOS 拨动开关 */
+  .switch-list { display: flex; flex-direction: column; }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 0;
+    cursor: pointer;
+    border-bottom: 1px solid var(--line);
+    user-select: none;
+  }
+  .switch-row:first-child { padding-top: 2px; }
+  .switch-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .switch-copy { flex: 1; min-width: 0; }
+  .switch-title { font-size: 14px; font-weight: 550; color: var(--text); }
+  .switch-desc { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; line-height: 1.45; }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 26px;
+    flex: 0 0 44px;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    margin: 0;
+  }
+  .switch-track {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.24);
+    transition: background 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .switch input:checked + .switch-track { background: var(--switch-on); }
+  .switch input:checked + .switch-track .switch-thumb { transform: translateX(18px); }
+  .switch input:focus-visible + .switch-track {
+    box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.25);
+  }
+
+  /* Apple Segmented Control */
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: rgba(118, 118, 128, 0.12);
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .segmented::-webkit-scrollbar { display: none; }
+  .segmented button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6.5px 14px;
+    border-radius: 8.5px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .segmented button:hover { color: var(--text); }
+  .segmented button.active {
+    background: #FFFFFF;
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  }
+  .segmented button:focus-visible { outline: none; box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.30); }
+  .seg-pane { margin-top: 16px; animation: fadeUp 0.18s ease; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* 筛选胶囊 */
+  .filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .pill-btn {
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 550;
+    padding: 4.5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+  .pill-btn:hover { background: var(--fill); color: var(--text); }
+  .pill-btn.active {
+    background: var(--text);
+    border-color: var(--text);
+    color: #FFFFFF;
+  }
+  .pill-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.22); }
+
+  /* 免费额度列表与进度条 */
+  .quota-list { display: grid; gap: 8px; min-width: 245px; }
+  .quota-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; white-space: nowrap; }
+  .quota-model { font-family: var(--mono); font-weight: 600; color: var(--text); white-space: nowrap; }
+  .quota-meta { font-family: var(--mono); font-size: 11.5px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .acct-ops { display: grid; grid-template-columns: repeat(3, max-content); gap: 5px; align-items: center; }
+  .bar {
+    height: 6px;
+    border-radius: 999px;
+    background: #EBEBF0;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #0071E3, #3A95F8);
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bar.low > i { background: linear-gradient(90deg, #FF9500, #FFB340); }
+  .bar.empty-bar > i { background: #D70015; }
+
+  .acct-overview-row {
+    padding: 13px 0;
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(240px, 2fr) minmax(150px, 1fr);
+    gap: 16px;
+    align-items: center;
+  }
+
+  /* 代码块与一键复制 */
+  .snippet-list { display: grid; gap: 10px; }
+  .snippet-card {
+    background: var(--surface-soft);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    background: rgba(0, 0, 0, 0.02);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .snippet-card pre {
+    margin: 0;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  /* 搜索结果 */
   .search-results { margin-top: 12px; display: grid; gap: 10px; }
-  .search-results .hit { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
-  .search-results .hit b { color: var(--accent); }
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 860px) {
-    nav.side { display: none; }
+  .search-results .hit {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 11px 13px;
+    background: var(--surface-soft);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .search-results .hit:hover { border-color: rgba(0, 113, 227, 0.28); background: #FFFFFF; }
+  .search-results .hit b { color: var(--text); font-size: 13.5px; display: block; margin-bottom: 2px; }
+  .search-results .hit .hit-url { font-family: var(--mono); font-size: 11.5px; color: var(--accent); word-break: break-all; }
+  .search-results .hit .hit-desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 4px; line-height: 1.5; }
+
+  /* 设置页信息列表 */
+  .kv-list { display: grid; }
+  .kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .kv-row:first-child { padding-top: 2px; }
+  .kv-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .kv-row .kv-k { color: var(--text-secondary); }
+  .kv-row .kv-v { font-family: var(--mono); font-size: 12.5px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* 空状态 */
+  .empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: 13.5px;
+  }
+
+  /* Apple 通知胶囊 Toast */
+  .toast {
+    position: fixed;
+    top: 72px;
+    right: 20px;
+    z-index: 200;
+    max-width: min(440px, calc(100vw - 32px));
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--glass-strong);
+    backdrop-filter: saturate(180%) blur(22px);
+    -webkit-backdrop-filter: saturate(180%) blur(22px);
+    color: var(--text);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    padding: 10px 15px;
+    border-radius: 999px;
+    box-shadow: var(--shadow-pop);
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+  .toast-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: 0 0 8px;
+    background: var(--good);
+  }
+  .toast.info .toast-dot { background: var(--accent); }
+  .toast.bad .toast-dot { background: var(--bad); }
+  .toast-msg { line-height: 1.4; word-break: break-word; }
+
+  /* Apple ID / iCloud 浅色毛玻璃登录门禁 */
+  .login-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background:
+      radial-gradient(640px 420px at 22% 18%, rgba(0, 113, 227, 0.11), transparent 65%),
+      radial-gradient(560px 400px at 80% 82%, rgba(52, 199, 89, 0.07), transparent 65%),
+      rgba(245, 245, 247, 0.78);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+  }
+  .login-gate .box {
+    width: min(392px, 100%);
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: saturate(180%) blur(28px);
+    -webkit-backdrop-filter: saturate(180%) blur(28px);
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    border-radius: 22px;
+    padding: 32px 28px 28px;
+    box-shadow: var(--shadow-sheet);
+    text-align: center;
+  }
+  .gate-mark {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 16px;
+    border-radius: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    background: linear-gradient(155deg, #3294FF 0%, #0071E3 56%, #0058B6 100%);
+    box-shadow: 0 8px 22px rgba(0, 113, 227, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  }
+  .login-gate h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.025em; margin: 0 0 6px; }
+  .login-gate .gate-desc { font-size: 13px; color: var(--text-secondary); margin: 0 0 22px; line-height: 1.5; }
+  .login-gate label.field { text-align: left; margin-bottom: 14px; }
+  .login-gate .gate-foot { margin-top: 14px; font-size: 11.5px; color: var(--text-tertiary); }
+
+  /* Apple 居中毛玻璃 Alert Sheet 确认弹窗 */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 160;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(29, 29, 31, 0.28);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    animation: fadeIn 0.16s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal-sheet {
+    width: min(380px, 100%);
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: saturate(180%) blur(28px);
+    -webkit-backdrop-filter: saturate(180%) blur(28px);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 18px;
+    padding: 24px 22px 20px;
+    box-shadow: var(--shadow-sheet);
+    text-align: center;
+    animation: sheetIn 0.20s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes sheetIn {
+    from { opacity: 0; transform: scale(0.95) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .modal-icon {
+    width: 44px;
+    height: 44px;
+    margin: 0 auto 12px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bad-bg);
+    color: var(--bad);
+  }
+  .modal-icon.info { background: var(--accent-soft); color: var(--accent); }
+  .modal-title { font-size: 16.5px; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 6px; color: var(--text); }
+  .modal-desc { font-size: 13px; color: var(--text-secondary); margin: 0 0 20px; line-height: 1.5; }
+  .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modal-actions .btn { padding: 9.5px 14px; border-radius: 10px; font-size: 13.5px; }
+
+  /* 响应式 */
+  @media (max-width: 960px) {
+    .acct-overview-row { grid-template-columns: 1fr; gap: 8px; }
+    .acct-overview-row .acct-checkin-col { text-align: left !important; }
     .split { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 860px) {
+    header.top { padding: 0 12px; gap: 8px; }
+    .brand { font-size: 14px; gap: 8px; }
+    .ver-pill { display: none; }
+    .conn-pill { display: none; }
+    .top-actions .btn span.btn-label-hide-sm { display: none; }
+    .layout { flex-direction: column; }
+    nav.side {
+      position: sticky;
+      top: var(--topbar-h);
+      z-index: 25;
+      width: 100%;
+      flex: 0 0 auto;
+      height: auto;
+      flex-direction: row;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 12px;
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+    nav.side::-webkit-scrollbar { display: none; }
+    .nav-group-label, .nav-foot { display: none; }
+    nav.side button {
+      width: auto;
+      flex: 0 0 auto;
+      padding: 7px 12px;
+      font-size: 13px;
+      border-radius: 999px;
+      background: rgba(118, 118, 128, 0.08);
+      color: var(--text-secondary);
+      gap: 6px;
+    }
+    nav.side button.active {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    main { padding: 18px 14px 48px; }
+    h1 { font-size: 22px; }
+    .panel { padding: 15px; border-radius: 14px; }
+    .card { padding: 14px; border-radius: 14px; }
+    .segmented { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .segmented button { justify-content: center; font-size: 12px; padding: 6.5px 6px; }
+    .toast {
+      top: auto;
+      bottom: 20px;
+      right: 16px;
+      left: 16px;
+      margin: 0 auto;
+      max-width: 420px;
+      transform: translateY(10px) scale(0.97);
+    }
   }
 </style>
 </head>
 <body>
+
 <header class="top">
-  <div class="brand"><span class="dot"></span>SC-Max-API<small id="ver"></small></div>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+        <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/>
+      </svg>
+    </span>
+    <span>SC-Max-API</span>
+    <span class="ver-pill" id="ver"></span>
+  </div>
   <div class="grow"></div>
-  <span id="conn" class="badge off">连接中…</span>
-  <button class="btn small" onclick="runCheckin('', false)">立即签到</button>
-  <button class="btn small" onclick="reload(true)">刷新</button>
-  <button class="btn small hidden" id="logoutBtn" onclick="logout()">退出登录</button>
+  <span id="conn" class="conn-pill off"><span class="status-dot"></span><span id="connText">连接中…</span></span>
+  <div class="top-actions">
+    <button class="btn small" id="topCheckinBtn" type="button" title="执行每日 3000 万 Token 签到">
+      <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+      <span>立即签到</span>
+    </button>
+    <button class="btn small" id="topRefreshBtn" type="button" title="刷新全部状态">
+      <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <span class="btn-label-hide-sm">刷新</span>
+    </button>
+    <button class="btn small hidden" id="logoutBtn" type="button" title="退出管理员会话">
+      <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <span class="btn-label-hide-sm">退出登录</span>
+    </button>
+  </div>
 </header>
 
 <div class="layout">
-  <nav class="side" id="nav">
-    <button data-tab="overview" class="active">总览</button>
-    <button data-tab="accounts">账号与福利</button>
-    <button data-tab="keys">网关密钥</button>
-    <button data-tab="models">模型目录</button>
-    <button data-tab="logs">请求日志</button>
-    <button data-tab="settings">系统设置</button>
+  <nav class="side" id="nav" aria-label="控制台导航">
+    <div class="nav-group-label">控制台</div>
+    <button type="button" data-tab="overview" class="active">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/></svg>
+      <span>总览</span>
+    </button>
+    <button type="button" data-tab="accounts">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>账号与福利</span>
+    </button>
+    <button type="button" data-tab="keys">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+      <span>网关密钥</span>
+    </button>
+    <button type="button" data-tab="models">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+      <span>模型目录</span>
+    </button>
+    <button type="button" data-tab="logs">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+      <span>请求日志</span>
+    </button>
+    <button type="button" data-tab="settings">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="#FFFFFF"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="#FFFFFF"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2.2" fill="#FFFFFF"/></svg>
+      <span>系统设置</span>
+    </button>
+    <div class="nav-foot">
+      SCNet 4.5.1 自托管网关<br />
+      零外部依赖 · 本地安全会话
+    </div>
   </nav>
+
   <main>
     <section id="tab-overview"></section>
     <section id="tab-accounts" class="hidden"></section>
@@ -156,33 +1119,110 @@
   </main>
 </div>
 
-<div class="login-gate hidden" id="gate">
+<!-- Apple ID / iCloud 浅色毛玻璃登录门禁 -->
+<div class="login-gate hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
   <div class="box">
-    <h2>管理员访问</h2>
-    <p class="muted" style="margin-top:0">请输入管理口令（启动参数 -admin-password 或环境变量 SCNET2API_ADMIN_PASSWORD）。登录后以 HttpOnly 会话 Cookie 保持访问。</p>
-    <label class="field"><span>密码</span><input id="pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitPassword()" /></label>
-    <button class="btn primary" style="width:100%" onclick="submitPassword()">进入控制台</button>
+    <div class="gate-mark" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+        <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/>
+      </svg>
+    </div>
+    <h2 id="gateTitle">SC-Max-API 控制台</h2>
+    <p class="gate-desc">请输入管理员口令以继续访问<br />登录后以 HttpOnly 安全会话 Cookie 保持连接</p>
+    <label class="field">
+      <span>管理口令</span>
+      <div class="field-wrap">
+        <input id="pw" type="password" placeholder="输入管理口令" autocomplete="current-password" />
+        <button class="field-action" id="pwToggle" type="button" aria-label="显示密码" title="显示或隐藏密码"></button>
+      </div>
+      <div class="field-error" id="pwErr"></div>
+    </label>
+    <button class="btn primary" id="gateSubmitBtn" type="button" style="width:100%;padding:10px 16px;font-size:14px;border-radius:11px">进入控制台</button>
+    <div class="gate-foot">口令来源于 <code>-admin-password</code> 或 <code>SCNET2API_ADMIN_PASSWORD</code></div>
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<!-- Apple 居中毛玻璃 Alert Sheet 确认弹窗 -->
+<div class="modal-backdrop hidden" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+  <div class="modal-sheet">
+    <div class="modal-icon" id="confirmIcon" aria-hidden="true"></div>
+    <h3 class="modal-title" id="confirmTitle">确认操作</h3>
+    <p class="modal-desc" id="confirmDesc"></p>
+    <div class="modal-actions">
+      <button class="btn subtle" id="confirmCancelBtn" type="button">取消</button>
+      <button class="btn danger-solid" id="confirmOkBtn" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- Apple 通知胶囊 Toast -->
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-dot" aria-hidden="true"></span>
+  <span class="toast-msg" id="toastMsg"></span>
+</div>
 
 <script>
-const $ = (sel) => document.querySelector(sel);
-const state = { tab: 'overview', data: null, overview: null, logs: [], models: [] };
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+const ICONS = {
+  eye: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6.5 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+  copy: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  check: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  search: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  alert: '<svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  sparkles: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>',
+  gift: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/></svg>',
+  users: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>',
+  cpu: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>',
+  activity: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+  gauge: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+  x: '<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+};
+
+const state = {
+  tab: 'overview',
+  data: null,
+  overview: null,
+  logs: [],
+  models: [],
+  defaultModel: 'SCNet-Max',
+  accountLoginTab: 'password',
+  modelQuery: '',
+  modelFilter: 'all',
+  logQuery: '',
+  logStatus: 'all',
+  lastCreatedKey: null,
+  searchState: { query: '', count: 5, items: null, error: '' },
+  phoneChallenge: null,
+  phoneHint: '验证码 5 分钟内有效；手机号登录仅保持当前会话，跨天自动签到推荐使用「账号密码登录」。',
+};
+
+/* ---------------- 安全工具 ---------------- */
 function esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
 }
-// mount 用 DOMParser 解析 HTML 片段后挂载，杜绝直接 innerHTML 赋值。
+function safeURL(u) {
+  try {
+    const p = new URL(String(u || ''), window.location.origin);
+    return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : '#';
+  } catch { return '#'; }
+}
 function mount(target, html) {
-  const el = typeof target === 'string' ? document.querySelector(target) : target;
+  const el = typeof target === 'string' ? $(target) : target;
   if (!el) return;
   const doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
   const nodes = Array.from(doc.body.childNodes, (n) => document.importNode(n, true));
   el.replaceChildren(...nodes);
+}
+function maskKeyLocal(k) {
+  const s = String(k || '');
+  if (s.length <= 12) return s ? s.slice(0, 4) + '…' : '';
+  return s.slice(0, 9) + '…' + s.slice(-4);
 }
 function fmtTime(ts) {
   if (!ts) return '—';
@@ -206,14 +1246,123 @@ function ago(ts) {
   if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
   return Math.floor(s / 86400) + ' 天前';
 }
-function toast(msg, bad) {
+
+/* ---------------- Toast 通知胶囊 ---------------- */
+function toast(msg, kind) {
   const el = $('#toast');
-  el.textContent = msg;
-  el.className = 'toast show' + (bad ? ' bad' : '');
+  const txt = $('#toastMsg');
+  txt.textContent = msg;
+  const cls = kind === true || kind === 'bad' ? 'bad' : (kind === 'info' ? 'info' : 'ok');
+  el.className = 'toast show ' + cls;
   clearTimeout(el._t);
-  el._t = setTimeout(() => { el.className = 'toast'; }, 4000);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 3800);
 }
 
+/* ---------------- 剪贴板复制（兼容非 HTTPS 内网 HTTP） ---------------- */
+async function copyText(text) {
+  const val = String(text == null ? '' : text);
+  if (!val) return false;
+  if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(val);
+      return true;
+    } catch { /* fallback below */ }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = val;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+/* ---------------- 防重入按钮 Loading ---------------- */
+async function withBusy(btn, fn) {
+  if (!btn) return fn();
+  if (btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  const wasDisabled = btn.disabled;
+  const origNodes = Array.from(btn.childNodes).map((n) => n.cloneNode(true));
+  const label = (btn.textContent || '').trim();
+  btn.disabled = true;
+  const sp = document.createElement('span');
+  sp.className = 'spinner';
+  sp.setAttribute('aria-hidden', 'true');
+  const span = document.createElement('span');
+  span.textContent = label || '处理中…';
+  btn.replaceChildren(sp, span);
+  try {
+    return await fn();
+  } finally {
+    delete btn.dataset.busy;
+    if (btn.isConnected) {
+      btn.disabled = wasDisabled;
+      btn.replaceChildren(...origNodes);
+    }
+  }
+}
+
+/* ---------------- Apple 居中确认弹窗 ---------------- */
+let confirmResolver = null;
+function openConfirm({ title = '确认操作', desc = '', okText = '确认', danger = true } = {}) {
+  if (confirmResolver) confirmResolver(false);
+  $('#confirmTitle').textContent = title;
+  $('#confirmDesc').textContent = desc;
+  const okBtn = $('#confirmOkBtn');
+  okBtn.textContent = okText;
+  okBtn.className = 'btn ' + (danger ? 'danger-solid' : 'primary');
+  const ico = $('#confirmIcon');
+  ico.className = 'modal-icon' + (danger ? '' : ' info');
+  mount(ico, ICONS.alert);
+  $('#confirmModal').classList.remove('hidden');
+  setTimeout(() => $('#confirmCancelBtn').focus(), 20);
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+  });
+}
+function closeConfirm(result) {
+  const modal = $('#confirmModal');
+  if (modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
+  const r = confirmResolver;
+  confirmResolver = null;
+  if (r) r(Boolean(result));
+}
+$('#confirmCancelBtn').addEventListener('click', () => closeConfirm(false));
+$('#confirmOkBtn').addEventListener('click', () => closeConfirm(true));
+$('#confirmModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeConfirm(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#confirmModal').classList.contains('hidden')) {
+    e.preventDefault();
+    closeConfirm(false);
+  }
+});
+
+/* ---------------- 密码显隐切换 ---------------- */
+function bindPasswordToggle(inputEl, toggleBtn) {
+  if (!inputEl || !toggleBtn) return;
+  const sync = () => {
+    const shown = inputEl.type === 'text';
+    mount(toggleBtn, shown ? ICONS.eyeOff : ICONS.eye);
+    toggleBtn.setAttribute('aria-label', shown ? '隐藏密码' : '显示密码');
+    toggleBtn.setAttribute('aria-pressed', shown ? 'true' : 'false');
+  };
+  sync();
+  toggleBtn.addEventListener('click', () => {
+    inputEl.type = inputEl.type === 'password' ? 'text' : 'password';
+    sync();
+    inputEl.focus();
+  });
+}
+bindPasswordToggle($('#pw'), $('#pwToggle'));
+
+/* ---------------- API 请求封装 ---------------- */
 async function api(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
@@ -231,39 +1380,68 @@ async function api(path, opts = {}) {
   return body;
 }
 
+/* ---------------- 登录门禁 ---------------- */
 function showGate() {
   $('#gate').classList.remove('hidden');
   $('#logoutBtn').classList.add('hidden');
+  $('#pwErr').textContent = '';
   setTimeout(() => $('#pw').focus(), 40);
 }
 async function submitPassword() {
   const pw = $('#pw').value;
-  if (!pw) return toast('请输入管理口令', true);
-  try {
-    const res = await fetch('/admin/api/login', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw }),
-    });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((body && body.error && body.error.message) || '口令错误');
-    $('#pw').value = '';
-    $('#gate').classList.add('hidden');
-    toast('已登录');
-    reload(true);
-  } catch (e) {
-    toast(e.message, true);
+  const errEl = $('#pwErr');
+  if (!pw) {
+    errEl.textContent = '请输入管理口令';
+    toast('请输入管理口令', true);
+    $('#pw').focus();
+    return;
   }
+  errEl.textContent = '';
+  await withBusy($('#gateSubmitBtn'), async () => {
+    try {
+      const res = await fetch('/admin/api/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((body && body.error && body.error.message) || '管理口令错误');
+      $('#pw').value = '';
+      $('#pw').type = 'password';
+      mount($('#pwToggle'), ICONS.eye);
+      $('#pwToggle').setAttribute('aria-label', '显示密码');
+      $('#gate').classList.add('hidden');
+      toast('已登录控制台');
+      await reload(true);
+    } catch (e) {
+      errEl.textContent = e.message;
+      toast(e.message, true);
+      $('#pw').focus();
+      $('#pw').select();
+    }
+  });
 }
 async function logout() {
-  try {
-    await fetch('/admin/api/logout', { method: 'POST', credentials: 'same-origin' });
-  } catch { /* ignore */ }
-  state.data = null;
-  showGate();
-  toast('已退出登录');
+  await withBusy($('#logoutBtn'), async () => {
+    try {
+      await fetch('/admin/api/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch { /* ignore */ }
+    state.data = null;
+    state.overview = null;
+    state.lastCreatedKey = null;
+    showGate();
+    toast('已安全退出登录', 'info');
+  });
 }
+$('#gateSubmitBtn').addEventListener('click', submitPassword);
+$('#pw').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); submitPassword(); }
+});
+$('#pw').addEventListener('input', () => { $('#pwErr').textContent = ''; });
+$('#topCheckinBtn').addEventListener('click', (e) => runCheckin('', false, e.currentTarget));
+$('#topRefreshBtn').addEventListener('click', (e) => withBusy(e.currentTarget, () => reload(true)));
+$('#logoutBtn').addEventListener('click', logout);
 
 /* ---------------- 导航 ---------------- */
 $('#nav').addEventListener('click', (e) => {
@@ -273,15 +1451,25 @@ $('#nav').addEventListener('click', (e) => {
 });
 function switchTab(tab) {
   state.tab = tab;
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  document.querySelectorAll('main > section').forEach((s) => s.classList.add('hidden'));
+  $$('#nav button').forEach((b) => {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle('active', active);
+    if (active) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  $$('main > section').forEach((s) => s.classList.add('hidden'));
   $('#tab-' + tab).classList.remove('hidden');
   render();
   if (tab === 'logs') loadLogs();
-  if (tab === 'overview') loadOverview();
+  if (tab === 'overview' && state.data) loadOverview();
 }
 
 /* ---------------- 数据加载 ---------------- */
+function setConn(kind, text) {
+  const conn = $('#conn');
+  conn.className = 'conn-pill ' + kind;
+  $('#connText').textContent = text;
+}
 async function reload(showToast) {
   try {
     const [st, ov, md] = await Promise.all([
@@ -292,71 +1480,138 @@ async function reload(showToast) {
     state.data = st;
     state.overview = ov;
     state.models = md.models || [];
-    state.defaultModel = md.default_model;
+    state.defaultModel = md.default_model || st.default_model || 'SCNet-Max';
     $('#ver').textContent = st.version ? 'v' + st.version : '';
     $('#logoutBtn').classList.toggle('hidden', !(st.settings && st.settings.has_password));
-    const conn = $('#conn');
-    conn.className = 'badge ok';
-    conn.textContent = `${st.accounts.length} 账号 · 免费剩余 ${fmtTokens(ov.free_tokens_remain)}`;
-    if (st.encrypted) conn.textContent += ' · 已加密';
+    let statusText = `${st.accounts.length} 账号 · 免费剩余 ${fmtTokens(ov.free_tokens_remain)}`;
+    if (st.encrypted) statusText += ' · 已加密';
+    setConn('ok', statusText);
     render();
-    if (showToast) toast('已刷新');
+    if (showToast) toast('数据已刷新');
   } catch (e) {
-    const conn = $('#conn');
-    conn.className = 'badge err';
-    conn.textContent = e.message;
+    setConn('err', e.message);
     if (e.message !== '需要管理口令') toast(e.message, true);
   }
 }
-
 async function loadOverview() {
-  try { state.overview = await api('/admin/api/overview'); render(); } catch (e) { /* handled */ }
-}
-async function loadLogs() {
   try {
-    const limit = Number($('#logLimit') ? $('#logLimit').value : 200);
-    const res = await api('/admin/api/logs?limit=' + limit);
-    state.logs = res.logs || [];
-    renderLogs();
-  } catch (e) { toast(e.message, true); }
+    state.overview = await api('/admin/api/overview');
+    if (state.data && state.tab === 'overview') renderOverview();
+  } catch { /* handled by api() */ }
+}
+async function loadLogs(btn) {
+  const task = async () => {
+    try {
+      const limit = Number($('#logLimit') ? $('#logLimit').value : 200);
+      const res = await api('/admin/api/logs?limit=' + limit);
+      state.logs = res.logs || [];
+      renderLogs();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  };
+  return btn ? withBusy(btn, task) : task();
 }
 
-/* ---------------- 渲染 ---------------- */
+/* ---------------- 渲染分发 ---------------- */
 function render() {
   if (!state.data) return;
-  renderOverview();
-  renderAccounts();
-  renderKeys();
-  renderModels();
-  renderSettings();
+  if (state.tab === 'overview') renderOverview();
+  if (state.tab === 'accounts') renderAccounts();
+  if (state.tab === 'keys') renderKeys();
+  if (state.tab === 'models') renderModels();
+  if (state.tab === 'logs') renderLogs();
+  if (state.tab === 'settings') renderSettings();
 }
 
+/* ---------------- 状态徽章 ---------------- */
 function checkinBadge(c) {
   if (!c) return '<span class="badge off">未签到</span>';
   if (c.status === 'ok') return `<span class="badge ok">已领 (${esc(c.day)})</span>`;
-  if (c.status === 'no_activity') return `<span class="badge warn">暂无每日活动</span>`;
-  if (c.status === 'partial') return `<span class="badge warn">部分成功</span>`;
-  return `<span class="badge err">失败</span>`;
+  if (c.status === 'no_activity') return '<span class="badge warn">暂无每日活动</span>';
+  if (c.status === 'partial') return '<span class="badge warn">部分成功</span>';
+  return '<span class="badge err">失败</span>';
 }
-
+function accountBadge(a) {
+  if (!a.enabled) return '<span class="badge off">停用</span>';
+  if (a.status === 'error') return '<span class="badge err">异常</span>';
+  if (a.status === 'ok') return '<span class="badge ok">正常</span>';
+  return '<span class="badge warn">未探测</span>';
+}
+function balanceCell(a) {
+  if (!a.balance) return '<span class="weak">未探测</span>';
+  const owing = a.balance.unpaid ? ' <span class="badge warn mini">现金零/欠费</span>' : '';
+  return `${esc(a.balance.balance || '0.00')} CNY${owing}`;
+}
+function keyBadge(k) {
+  return k.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge off">停用</span>';
+}
+function logBadge(status) {
+  const code = status || 200;
+  if (code >= 400) return `<span class="badge err">${code}</span>`;
+  return `<span class="badge ok">${code}</span>`;
+}
+function allOnlyFreeEnabled(a) {
+  if (!a.free_quota || !Array.isArray(a.free_quota.models) || !a.free_quota.models.length) return false;
+  return a.free_quota.models.every((g) => g.only_free === true);
+}
 function quotaMiniView(fq) {
   if (!fq || !Array.isArray(fq.models) || !fq.models.length) {
-    return '<span class="muted">未探测免费额度</span>';
+    return '<span class="weak">未探测免费额度</span>';
   }
   const active = fq.models.filter((g) => g.total > 0 || g.remain > 0 || g.only_free != null);
-  if (!active.length) return '<span class="muted">0 Tokens</span>';
+  if (!active.length) return '<span class="weak">0 Tokens</span>';
   return `<div class="quota-list">${active.map((g) => {
     const pct = g.total > 0 ? Math.min(100, Math.max(0, Math.round((g.remain / g.total) * 100))) : 0;
-    const policy = g.only_free === true ? '<span class="badge ok" style="font-size:11px">仅免费</span>' : (g.only_free === false ? '<span class="badge warn" style="font-size:11px">可扣余额</span>' : '');
-    const exh = g.exhausted ? ' <span class="badge err" style="font-size:11px">耗尽</span>' : '';
+    const barCls = g.exhausted || (g.total > 0 && pct === 0) ? 'empty-bar' : (pct < 15 ? 'low' : '');
+    const policy = g.only_free === true
+      ? '<span class="badge ok mini">仅免费</span>'
+      : (g.only_free === false ? '<span class="badge warn mini">可扣余额</span>' : '');
+    const exh = g.exhausted ? '<span class="badge err mini">耗尽</span>' : '';
     return `<div>
-      <div style="display:flex;justify-content:space-between;gap:6px;font-size:12px">
-        <span class="mono">${esc(g.model)}</span>
-        <span>${fmtTokens(g.remain)} / ${fmtTokens(g.total)} ${policy}${exh}</span>
+      <div class="quota-row">
+        <span class="quota-model">${esc(g.model)}</span>
+        <span class="quota-meta">${fmtTokens(g.remain)} / ${fmtTokens(g.total)} ${policy}${exh}</span>
       </div>
-      ${g.total > 0 ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+      ${g.total > 0 ? `<div class="bar ${barCls}"><i style="width:${pct}%"></i></div>` : ''}
     </div>`;
   }).join('')}</div>`;
+}
+
+/* ---------------- Tab 1：总览 ---------------- */
+function getSnippets() {
+  const origin = window.location.origin;
+  const model = state.defaultModel || (state.data && state.data.default_model) || 'SCNet-Max';
+  return {
+    openai: `export OPENAI_BASE_URL=${origin}/v1\nexport OPENAI_API_KEY=sk-scnet-...`,
+    anthropic: `export ANTHROPIC_BASE_URL=${origin}\nexport ANTHROPIC_API_KEY=sk-scnet-...\nexport ANTHROPIC_MODEL=${model}`,
+    codex: `# OpenAI Codex（原生 /v1/responses）\nbase_url = "${origin}/v1"\nmodel = "${model}"`,
+  };
+}
+function renderSearchResults() {
+  const out = $('#searchOut');
+  if (!out) return;
+  const ss = state.searchState;
+  if (ss.error) {
+    mount(out, `<div class="empty">${esc(ss.error)}</div>`);
+    return;
+  }
+  if (!Array.isArray(ss.items)) {
+    mount(out, '<div class="empty" style="padding:26px 14px;border:1px dashed var(--line-strong);border-radius:12px;background:var(--surface-soft)">输入关键词并点击「搜索」，即可通过上游 bocha 联网检索实时网页摘要。</div>');
+    return;
+  }
+  if (!ss.items.length) {
+    mount(out, '<div class="empty">没有找到相关搜索结果</div>');
+    return;
+  }
+  mount(out, ss.items.map((it) => {
+    const href = safeURL(it.url);
+    return `<div class="hit">
+      <b>${esc(it.title || it.url)}</b>
+      <div class="hit-url"><a href="${esc(href)}" target="_blank" rel="noreferrer noopener">${esc(it.url || '')}</a></div>
+      <div class="hit-desc">${esc((it.summary || it.snippet || '').slice(0, 400))}</div>
+    </div>`;
+  }).join(''));
 }
 
 function renderOverview() {
@@ -366,477 +1621,1068 @@ function renderOverview() {
   const enabledCount = accounts.filter((a) => a.enabled).length;
   const ready = accounts.filter((a) => a.enabled && a.status !== 'error').length;
   const owing = accounts.filter((a) => a.balance && a.balance.unpaid).length;
-  const origin = window.location.origin;
+  const snips = getSnippets();
+  const prevQ = $('#searchQ') ? $('#searchQ').value : state.searchState.query;
+  const prevN = $('#searchN') ? $('#searchN').value : state.searchState.count;
+  const searchFocused = document.activeElement && document.activeElement.id === 'searchQ';
 
   mount('#tab-overview', `
-    <h1>总览</h1>
-    <div class="sub">SCNet（超算互联网 4.5.1）自托管网关 · OpenAI Chat / Responses / Anthropic Messages 三协议原生兼容 · 每日 3000 万 Token 自动签到</div>
+    <div class="page-head">
+      <div>
+        <h1>总览</h1>
+        <div class="sub">SCNet（超算互联网 4.5.1）自托管网关 · 原生兼容 OpenAI Chat / Responses / Anthropic Messages · 每日 3000 万 Token 自动签到</div>
+      </div>
+    </div>
+
     <div class="grid cards">
-      <div class="card"><div class="label">免费 Token 剩余</div><div class="value" style="color:var(--accent)">${fmtTokens(ov.free_tokens_remain)}</div><div class="hint">总额 ${fmtTokens(ov.free_tokens_total)}</div></div>
-      <div class="card"><div class="label">今日福利签到</div><div class="value">${num(ov.checkin_today)} / ${enabledCount}</div><div class="hint">${st.settings && st.settings.disable_auto_checkin ? '自动签到已关' : '北京时间自动签到开启'}</div></div>
-      <div class="card"><div class="label">账号池</div><div class="value">${accounts.length}</div><div class="hint">就绪 ${ready} · 现金零余/欠费 ${owing}</div></div>
-      <div class="card"><div class="label">模型目录</div><div class="value">${(st.models || []).length}</div><div class="hint">默认 ${esc(st.default_model)}</div></div>
-      <div class="card"><div class="label">累计请求</div><div class="value">${num(stats.total_requests)}</div><div class="hint">失败 ${num(stats.failed_requests)}</div></div>
-      <div class="card"><div class="label">转发 Token</div><div class="value">${fmtTokens((stats.total_tokens_in || 0) + (stats.total_tokens_out || 0))}</div><div class="hint">入 ${fmtTokens(stats.total_tokens_in)} · 出 ${fmtTokens(stats.total_tokens_out)}</div></div>
+      <div class="card">
+        <div class="card-top"><span class="label">免费 Token 剩余</span><span class="card-icon blue">${ICONS.sparkles}</span></div>
+        <div class="value accent">${fmtTokens(ov.free_tokens_remain)}</div>
+        <div class="hint">总额 ${fmtTokens(ov.free_tokens_total)}</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="label">今日福利签到</span><span class="card-icon green">${ICONS.gift}</span></div>
+        <div class="value">${num(ov.checkin_today)} / ${enabledCount}</div>
+        <div class="hint">${st.settings && st.settings.disable_auto_checkin ? '自动签到已关' : '北京时间自动签到开启'}</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="label">账号池</span><span class="card-icon">${ICONS.users}</span></div>
+        <div class="value">${accounts.length}</div>
+        <div class="hint">就绪 ${ready} · 现金零/欠费 ${owing}</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="label">模型目录</span><span class="card-icon">${ICONS.cpu}</span></div>
+        <div class="value">${(st.models || []).length}</div>
+        <div class="hint">默认 ${esc(st.default_model)}</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="label">累计请求</span><span class="card-icon orange">${ICONS.activity}</span></div>
+        <div class="value">${num(stats.total_requests)}</div>
+        <div class="hint">失败 ${num(stats.failed_requests)}</div>
+      </div>
+      <div class="card">
+        <div class="card-top"><span class="label">转发 Token</span><span class="card-icon">${ICONS.gauge}</span></div>
+        <div class="value">${fmtTokens((stats.total_tokens_in || 0) + (stats.total_tokens_out || 0))}</div>
+        <div class="hint">入 ${fmtTokens(stats.total_tokens_in)} · 出 ${fmtTokens(stats.total_tokens_out)}</div>
+      </div>
     </div>
 
     <div class="panel">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-        <h2 style="margin:0">每日 3000 万 Token 福利与免费额度</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn primary" onclick="runCheckin('', false)">立即签到（每日 3000w）</button>
-          <button class="btn" onclick="runCheckin('', true)">一键领取全部客户端福利包</button>
-          <button class="btn" onclick="probeAll()">刷新全部额度</button>
+      <div class="panel-head">
+        <h2>每日 3000 万 Token 福利与免费额度</h2>
+        <div class="btn-group">
+          <button class="btn primary small" type="button" data-act="checkin-all">立即签到（每日 3000w）</button>
+          <button class="btn small" type="button" data-act="claim-all">一键领取全部客户端福利包</button>
+          <button class="btn subtle small" type="button" data-act="probe-all">刷新全部额度</button>
         </div>
       </div>
       ${accounts.length ? accounts.map((a) => `
-        <div style="padding:10px 0;border-top:1px solid rgba(36,52,74,.5);display:grid;grid-template-columns:minmax(150px,1fr) minmax(240px,2fr) minmax(160px,1fr);gap:14px;align-items:center">
+        <div class="acct-overview-row">
           <div>
             <div><b>${esc(a.name)}</b> <span class="mono-sm">(${esc(a.userName || a.user_id || '—')})</span></div>
-            <div class="mono-sm">钱包余额：${a.balance ? esc(a.balance.balance || '0.00') + ' CNY' : '未探测'}</div>
+            <div class="mono-sm" style="margin-top:2px">钱包余额：${a.balance ? esc(a.balance.balance || '0.00') + ' CNY' : '未探测'}</div>
           </div>
           <div>${quotaMiniView(a.free_quota)}</div>
-          <div style="text-align:right">
+          <div class="acct-checkin-col" style="text-align:right">
             ${checkinBadge(a.checkin)}
             <div class="mono-sm" style="margin-top:4px">${esc(a.checkin ? (a.checkin.message || '') : '')}</div>
           </div>
-        </div>`).join('') : '<div class="empty">还没有账号，请前往「账号与福利」页使用账号密码或从桌面端导入。</div>'}
+        </div>`).join('') : '<div class="empty">还没有账号，请前往「账号与福利」页使用账号密码登录或从桌面端导入。</div>'}
     </div>
 
     <div class="split">
       <div class="panel">
-        <h2>快速接入（OpenAI / Claude Code / Codex）</h2>
-        <div class="muted" style="margin-bottom:8px">先在「网关密钥」页签发 <code>sk-scnet-...</code>，即可直接接入各类工具：</div>
-        <pre class="mono-sm" style="white-space:pre-wrap;margin:0"># OpenAI SDK / Cherry Studio / Cline / Cursor
-export OPENAI_BASE_URL=${esc(origin)}/v1
-export OPENAI_API_KEY=sk-scnet-...
-
-# Claude Code（原生支持 /v1/messages）
-export ANTHROPIC_BASE_URL=${esc(origin)}
-export ANTHROPIC_API_KEY=sk-scnet-...
-export ANTHROPIC_MODEL=${esc(st.default_model || 'SCNet-Max')}
-
-# OpenAI Codex（原生支持 /v1/responses）
-# base_url = "${esc(origin)}/v1", model = "${esc(st.default_model || 'SCNet-Max')}"</pre>
+        <div class="panel-head">
+          <h2>快速接入配置</h2>
+          <button class="btn subtle xs" type="button" data-copy="all">${ICONS.copy}<span>一键复制全部</span></button>
+        </div>
+        <div class="muted" style="font-size:12.5px;margin-bottom:10px">先在「网关密钥」页签发 <code>sk-scnet-...</code>，即可接入主流开发工具：</div>
+        <div class="snippet-list">
+          <div class="snippet-card">
+            <div class="snippet-head"><span>OpenAI SDK / Cursor / Cline / Cherry Studio</span><button class="btn xs" type="button" data-copy="openai">${ICONS.copy}<span>复制</span></button></div>
+            <pre>${esc(snips.openai)}</pre>
+          </div>
+          <div class="snippet-card">
+            <div class="snippet-head"><span>Claude Code（原生 /v1/messages）</span><button class="btn xs" type="button" data-copy="anthropic">${ICONS.copy}<span>复制</span></button></div>
+            <pre>${esc(snips.anthropic)}</pre>
+          </div>
+          <div class="snippet-card">
+            <div class="snippet-head"><span>OpenAI Codex（原生 /v1/responses）</span><button class="btn xs" type="button" data-copy="codex">${ICONS.copy}<span>复制</span></button></div>
+            <pre>${esc(snips.codex)}</pre>
+          </div>
+        </div>
       </div>
+
       <div class="panel">
         <h2>联网搜索联调（上游 bocha）</h2>
         <div class="row">
-          <input id="searchQ" placeholder="输入查询，例如：国家超算互联网 SCNet-Max" />
-          <input id="searchN" type="number" value="5" min="1" max="20" style="max-width:90px" />
-          <button class="btn primary" onclick="runSearch()">搜索</button>
+          <div class="field-wrap has-lead" style="flex:1;min-width:160px">
+            <span class="field-lead">${ICONS.search}</span>
+            <input id="searchQ" placeholder="输入关键词，例如：国家超算互联网 SCNet-Max" value="${esc(prevQ)}" />
+          </div>
+          <input id="searchN" type="number" value="${esc(prevN)}" min="1" max="20" style="flex:0 0 78px;min-width:70px;text-align:center" aria-label="返回条数" />
+          <button class="btn primary" id="searchBtn" type="button" data-act="run-search">搜索</button>
         </div>
         <div id="searchOut" class="search-results"></div>
       </div>
     </div>`);
+
+  renderSearchResults();
+  if (searchFocused && $('#searchQ')) $('#searchQ').focus();
 }
 
-async function runCheckin(id, claimAll) {
-  try {
-    toast(claimAll ? '正在检索并领取全部客户端福利活动…' : '正在执行每日 Token 签到…');
-    const res = await api('/admin/api/checkin', {
-      method: 'POST',
-      body: JSON.stringify({ id: id || '', claim_all: Boolean(claimAll) }),
-    });
-    const summary = (res.results || []).map((r) => `${r.name}: ${(r.checkin && r.checkin.message) || r.error || '完成'}`).join('；');
-    toast(summary || '签到执行完成');
-    reload();
-  } catch (e) {
-    toast(e.message, true);
+$('#tab-overview').addEventListener('click', async (e) => {
+  const copyBtn = e.target.closest('button[data-copy]');
+  if (copyBtn) {
+    const mode = copyBtn.dataset.copy;
+    const s = getSnippets();
+    const content = mode === 'all'
+      ? `# OpenAI SDK / Cursor / Cline\n${s.openai}\n\n# Claude Code\n${s.anthropic}\n\n${s.codex}`
+      : s[mode];
+    const ok = await copyText(content);
+    if (ok) {
+      toast(mode === 'all' ? '已复制全部接入配置' : '已复制到剪贴板');
+      const origNodes = Array.from(copyBtn.childNodes).map((n) => n.cloneNode(true));
+      mount(copyBtn, `${ICONS.check}<span>已复制</span>`);
+      setTimeout(() => { if (copyBtn.isConnected) copyBtn.replaceChildren(...origNodes); }, 1500);
+    } else {
+      toast('复制失败，请手动选中复制', true);
+    }
+    return;
   }
-}
-
-async function probeAll() {
-  try {
-    toast('正在刷新全部账号免费额度与余额…');
-    await api('/admin/api/accounts/probe', { method: 'POST', body: JSON.stringify({}) });
-    toast('额度已刷新');
-    reload();
-  } catch (e) {
-    toast(e.message, true);
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === 'checkin-all') runCheckin('', false, btn);
+  if (act === 'claim-all') runCheckin('', true, btn);
+  if (act === 'probe-all') probeAll(btn);
+  if (act === 'run-search') runSearch(btn);
+});
+$('#tab-overview').addEventListener('keydown', (e) => {
+  if (e.target.id === 'searchQ' && e.key === 'Enter') {
+    e.preventDefault();
+    runSearch($('#searchBtn'));
   }
+});
+
+async function runCheckin(id, claimAll, btn) {
+  await withBusy(btn, async () => {
+    try {
+      toast(claimAll ? '正在检索并领取全部客户端福利活动…' : '正在执行每日 Token 签到…', 'info');
+      const res = await api('/admin/api/checkin', {
+        method: 'POST',
+        body: JSON.stringify({ id: id || '', claim_all: Boolean(claimAll) }),
+      });
+      const summary = (res.results || []).map((r) => `${r.name}: ${(r.checkin && r.checkin.message) || r.error || '完成'}`).join('；');
+      toast(summary || '签到执行完成');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
-async function toggleOnlyFree(id, enable) {
-  try {
-    toast(enable ? '正在开启上游「仅使用免费额度」保护…' : '正在关闭「仅使用免费额度」限制…');
-    await api('/admin/api/quota/policy', {
-      method: 'POST',
-      body: JSON.stringify({ id, enabled: Boolean(enable) }),
-    });
-    toast(enable ? '已开启仅使用免费额度（用尽返 434 不扣余额）' : '已允许免费额度耗尽后按余额计费');
-    reload();
-  } catch (e) {
-    toast(e.message, true);
+async function probeAll(btn) {
+  await withBusy(btn, async () => {
+    try {
+      toast('正在刷新全部账号免费额度与余额…', 'info');
+      await api('/admin/api/accounts/probe', { method: 'POST', body: JSON.stringify({}) });
+      toast('全部额度已刷新');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
+}
+
+async function toggleOnlyFree(id, enable, btn) {
+  await withBusy(btn, async () => {
+    try {
+      toast(enable ? '正在开启上游「仅使用免费额度」保护…' : '正在解除「仅使用免费额度」限制…', 'info');
+      await api('/admin/api/quota/policy', {
+        method: 'POST',
+        body: JSON.stringify({ id, enabled: Boolean(enable) }),
+      });
+      toast(enable ? '已开启仅使用免费额度（用尽返 434 不扣余额）' : '已允许免费额度耗尽后按余额计费');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
+}
+
+async function runSearch(btn) {
+  const qEl = $('#searchQ');
+  const q = qEl ? qEl.value.trim() : '';
+  const n = Number($('#searchN') ? $('#searchN').value : 5) || 5;
+  state.searchState.query = q;
+  state.searchState.count = n;
+  if (!q) {
+    toast('请输入搜索关键词', true);
+    if (qEl) qEl.focus();
+    return;
   }
+  await withBusy(btn, async () => {
+    const out = $('#searchOut');
+    if (out) mount(out, '<div class="empty" style="padding:18px">正在通过上游 bocha 搜索…</div>');
+    try {
+      const res = await api('/admin/api/search', {
+        method: 'POST',
+        body: JSON.stringify({ query: q, count: Math.min(20, Math.max(1, n)), summary: true }),
+      });
+      state.searchState.items = res.items || [];
+      state.searchState.error = '';
+      renderSearchResults();
+    } catch (e) {
+      state.searchState.items = null;
+      state.searchState.error = e.message;
+      renderSearchResults();
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
-async function runSearch() {
-  const q = $('#searchQ').value.trim();
-  if (!q) return toast('请输入查询内容', true);
-  const out = $('#searchOut');
-  mount(out, '<div class="muted">搜索中…</div>');
-  try {
-    const res = await api('/admin/api/search', {
-      method: 'POST',
-      body: JSON.stringify({ query: q, count: Number($('#searchN').value || 5), summary: true }),
-    });
-    mount(out, (res.items || []).map((it) => `
-      <div class="hit">
-        <div><b>${esc(it.title || it.url)}</b></div>
-        <div class="mono-sm"><a href="${esc(it.url)}" target="_blank" rel="noreferrer">${esc(it.url)}</a></div>
-        <div class="muted">${esc((it.summary || it.snippet || '').slice(0, 400))}</div>
-      </div>`).join('') || '<div class="empty">没有结果</div>');
-  } catch (e) {
-    mount(out, `<div class="empty">${esc(e.message)}</div>`);
-  }
-}
+/* ---------------- Tab 2：账号与福利 ---------------- */
+function ensureAccountsShell() {
+  if ($('#acctAddCard')) return;
+  mount('#tab-accounts', `
+    <div class="page-head">
+      <div>
+        <h1>账号与福利</h1>
+        <div class="sub">支持 Linux Docker 无头账号密码自动续期与每日 3000 万 Token 签到，也支持本机 SCNet 4.5.1 桌面端一键解密导入。</div>
+      </div>
+    </div>
 
-function accountBadge(a) {
-  if (!a.enabled) return '<span class="badge off">停用</span>';
-  if (a.status === 'error') return '<span class="badge err">异常</span>';
-  if (a.status === 'ok') return '<span class="badge ok">正常</span>';
-  return '<span class="badge warn">未探测</span>';
-}
-function balanceCell(a) {
-  if (!a.balance) return '<span class="muted">未探测</span>';
-  const owing = a.balance.unpaid ? ' <span class="badge warn">现金零/欠费</span>' : '';
-  return `${esc(a.balance.balance || '0.00')} CNY${owing}`;
-}
-function keyBadge(k) {
-  return k.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge off">停用</span>';
-}
-function logBadge(status) {
-  if (status >= 400) return `<span class="badge err">${status}</span>`;
-  return `<span class="badge ok">${status || 200}</span>`;
-}
-function allOnlyFreeEnabled(a) {
-  if (!a.free_quota || !Array.isArray(a.free_quota.models) || !a.free_quota.models.length) return false;
-  return a.free_quota.models.every((g) => g.only_free === true);
-}
+    <div id="acctEncWarn"></div>
 
+    <div class="panel" id="acctAddCard">
+      <div class="panel-head" style="margin-bottom:8px">
+        <h2>添加账号</h2>
+        <div class="segmented" role="tablist" aria-label="登录方式" id="acctSeg">
+          <button type="button" role="tab" data-seg="password" class="active">账号密码</button>
+          <button type="button" role="tab" data-seg="token">Token / 桌面端</button>
+          <button type="button" role="tab" data-seg="phone">手机验证码</button>
+        </div>
+      </div>
+
+      <div class="seg-pane" id="segPane-password" role="tabpanel">
+        <div class="row">
+          <label class="field"><span>SCNet 账号</span><input id="pwUser" placeholder="登录用户名" autocomplete="username" /></label>
+          <label class="field"><span>密码</span>
+            <div class="field-wrap">
+              <input id="pwPass" type="password" placeholder="登录密码" autocomplete="current-password" />
+              <button class="field-action" id="pwPassToggle" type="button" aria-label="显示密码"></button>
+            </div>
+          </label>
+          <label class="field"><span>备注名称（可选）</span><input id="pwName" placeholder="main-account" /></label>
+          <label class="field"><span>分组（可选）</span><input id="pwGroup" placeholder="default" /></label>
+          <button class="btn primary" type="button" data-act="add-pw">登录并领福利</button>
+        </div>
+        <div class="weak" style="font-size:12px;margin-top:8px">Linux Docker 推荐：密码按官方客户端内置 RSA 公钥加密传输，成功后自动换取长效令牌与模型 API Key 并执行今日签到。</div>
+      </div>
+
+      <div class="seg-pane hidden" id="segPane-token" role="tabpanel">
+        <label class="field">
+          <span>desktopToken（本机已装 SCNet 4.5.1 时可直接点「从本机桌面端导入」自动解密 config.json）</span>
+          <textarea id="addToken" placeholder="粘贴 desktopToken（eyJ...）"></textarea>
+        </label>
+        <div class="row">
+          <label class="field"><span>名称（可选）</span><input id="addName" placeholder="desktop-account" /></label>
+          <label class="field"><span>分组（可选）</span><input id="addGroup" placeholder="default" /></label>
+          <button class="btn primary" type="button" data-act="add-token">用 Token 登录</button>
+          <button class="btn" type="button" data-act="import-desktop">从本机桌面端导入</button>
+        </div>
+      </div>
+
+      <div class="seg-pane hidden" id="segPane-phone" role="tabpanel">
+        <div class="row">
+          <label class="field"><span>手机号</span><input id="phoneNum" placeholder="11 位手机号" autocomplete="tel" /></label>
+          <button class="btn" type="button" data-act="send-phone">发送验证码</button>
+          <label class="field"><span>验证码</span><input id="phoneCode" placeholder="短信验证码" /></label>
+          <label class="field"><span>名称（可选）</span><input id="phoneName" placeholder="phone-account" /></label>
+          <label class="field"><span>分组（可选）</span><input id="phoneGroup" placeholder="default" /></label>
+          <button class="btn primary" type="button" data-act="verify-phone">验证并添加</button>
+        </div>
+        <div class="weak" id="phoneHint" style="font-size:12px;margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>账号池列表</h2>
+        <span class="badge off" id="acctCountBadge">0 个账号</span>
+      </div>
+      <div id="acctListWrap"></div>
+    </div>`);
+
+  bindPasswordToggle($('#pwPass'), $('#pwPassToggle'));
+  syncAccountSeg();
+}
+function syncAccountSeg() {
+  const cur = state.accountLoginTab;
+  $$('#acctSeg button[data-seg]').forEach((b) => {
+    const active = b.dataset.seg === cur;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  ['password', 'token', 'phone'].forEach((k) => {
+    const p = $('#segPane-' + k);
+    if (p) p.classList.toggle('hidden', k !== cur);
+  });
+  if ($('#phoneHint')) $('#phoneHint').textContent = state.phoneHint;
+}
 function renderAccounts() {
+  ensureAccountsShell();
+  syncAccountSeg();
+  const warn = (state.data.password_creds || 0) > 0 && !state.data.encrypted;
+  mount('#acctEncWarn', warn ? `
+    <div class="panel panel-warn">
+      <div style="font-weight:650;margin-bottom:3px">已保存账号密码但状态文件未配置主密钥加密</div>
+      <div class="muted" style="font-size:12.5px">建议在 Docker 环境变量或 <code>.env</code> 中设置 <code>SCNET2API_MASTER_KEY</code>（32 字节 hex），重启后自动以 AES-256-GCM 加密落盘。</div>
+    </div>` : '');
+
   const accounts = state.data.accounts || [];
+  $('#acctCountBadge').textContent = `${accounts.length} 个账号`;
+  if (!accounts.length) {
+    mount('#acctListWrap', '<div class="empty">还没有账号，请在上方选择登录方式添加账号或导入桌面端登录态。</div>');
+    return;
+  }
   const rows = accounts.map((a) => {
-    const st = accountBadge(a);
-    const bal = balanceCell(a);
     const onlyFreeOn = allOnlyFreeEnabled(a);
     return `<tr>
-      <td><div><b>${esc(a.name)}</b></div><div class="mono-sm">${esc(a.userName || a.user_id || a.id)} · ${esc(a.group)}</div></td>
-      <td class="mono-sm">${esc(a.login_mode || '—')}${a.has_password ? ' <span class="badge warn">密码续期</span>' : ''}</td>
-      <td>${st}${a.last_err ? `<div class="mono-sm" style="color:var(--bad);max-width:180px">${esc(a.last_err)}</div>` : ''}</td>
+      <td>
+        <div><b>${esc(a.name)}</b></div>
+        <div class="mono-sm">${esc(a.userName || a.user_id || a.id)} · ${esc(a.group)}</div>
+      </td>
+      <td class="mono-sm">
+        ${esc(a.login_mode || '—')}
+        ${a.has_password ? '<div><span class="badge warn mini" style="margin-top:3px">密码续期</span></div>' : ''}
+      </td>
+      <td>
+        ${accountBadge(a)}
+        ${a.last_err ? `<div class="mono-sm" style="color:var(--bad);max-width:190px;margin-top:3px;word-break:break-word">${esc(a.last_err)}</div>` : ''}
+      </td>
       <td>${quotaMiniView(a.free_quota)}</td>
-      <td>${checkinBadge(a.checkin)}<div class="mono-sm">${esc(a.checkin ? (a.checkin.message || '') : '')}</div></td>
-      <td class="mono-sm">${bal}</td>
-      <td class="mono-sm">${esc(a.api_key_mask || '无凭据')}<div>${esc(a.key_source || '')} · ${a.has_session ? ago(a.session_at) : '无会话'}</div></td>
+      <td>
+        ${checkinBadge(a.checkin)}
+        <div class="mono-sm" style="margin-top:3px;max-width:160px">${esc(a.checkin ? (a.checkin.message || '') : '')}</div>
+      </td>
+      <td class="mono-sm">${balanceCell(a)}</td>
+      <td class="mono-sm">
+        <div>${esc(a.api_key_mask || '无凭据')}</div>
+        <div class="weak" style="font-size:11px">${esc(a.key_source || '')} · ${a.has_session ? ago(a.session_at) : '无会话'}</div>
+      </td>
       <td style="white-space:nowrap">
-        <button class="btn small primary" onclick="runCheckin('${esc(a.id)}', false)">签到</button>
-        <button class="btn small" onclick="toggleOnlyFree('${esc(a.id)}', ${!onlyFreeOn})">${onlyFreeOn ? '解除仅免费' : '仅用免费'}</button>
-        <button class="btn small" onclick="accountAction('${esc(a.id)}','probe')">测额度</button>
-        <button class="btn small" onclick="accountAction('${esc(a.id)}','refresh')">重登</button>
-        <button class="btn small" onclick="accountAction('${esc(a.id)}','${a.enabled ? 'disable' : 'enable'}')">${a.enabled ? '停用' : '启用'}</button>
-        <button class="btn small danger" onclick="accountAction('${esc(a.id)}','delete')">删除</button>
+        <div class="acct-ops">
+          <button class="btn xs primary" type="button" data-act="acct-checkin" data-id="${esc(a.id)}">签到</button>
+          <button class="btn xs" type="button" data-act="acct-onlyfree" data-id="${esc(a.id)}" data-enable="${!onlyFreeOn}">${onlyFreeOn ? '解除仅免费' : '仅用免费'}</button>
+          <button class="btn xs" type="button" data-act="acct-probe" data-id="${esc(a.id)}">测额度</button>
+          <button class="btn xs" type="button" data-act="acct-refresh" data-id="${esc(a.id)}">重登</button>
+          <button class="btn xs" type="button" data-act="acct-${a.enabled ? 'disable' : 'enable'}" data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
+          <button class="btn xs danger" type="button" data-act="acct-delete" data-id="${esc(a.id)}" data-name="${esc(a.name)}">删除</button>
+        </div>
       </td>
     </tr>`;
   }).join('');
 
-  const warn = (state.data.password_creds || 0) > 0 && !state.data.encrypted;
-  mount('#tab-accounts', `
-    <h1>账号与每日福利</h1>
-    <div class="sub">支持 Linux Docker 无头账号密码自动续期与每日 3000 万 Token 签到，也支持本机 SCNet 4.5.1 桌面端一键解密导入。</div>
-    ${warn ? `<div class="panel" style="border-color:rgba(245,185,66,.5)"><b style="color:var(--warn)">⚠ 已保存账号密码但状态文件未配置主密钥加密</b>
-      <div class="muted">建议在 Docker 环境变量或 <code>.env</code> 中设置 <code>SCNET2API_MASTER_KEY</code>（32 字节 hex），重启后自动以 AES-256-GCM 加密落盘。</div></div>` : ''}
-    <div class="panel">
-      <h2>① 账号密码登录（Linux Docker 推荐 · 自动续期 + 每日自动领 3000w Token）</h2>
-      <div class="row">
-        <label class="field"><span>SCNet 账号</span><input id="pwUser" placeholder="登录用户名" autocomplete="username" /></label>
-        <label class="field"><span>密码</span><input id="pwPass" type="password" placeholder="登录密码" autocomplete="current-password" /></label>
-        <label class="field"><span>备注名称（可选）</span><input id="pwName" placeholder="main-account" /></label>
-        <label class="field"><span>分组（可选）</span><input id="pwGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="addPasswordAccount()">登录并领福利</button>
-      </div>
-      <div class="muted">密码按官方客户端内置 RSA 公钥加密传输，登录成功后自动换取长效令牌与模型 API Key 并执行今日签到。</div>
-    </div>
-    <div class="panel">
-      <h2>② desktopToken 登录 / 本机 SCNet 4.5.1 桌面端导入</h2>
-      <label class="field"><span>desktopToken（可选粘贴；本机已装 SCNet 4.5.1 时可直接点右侧「从桌面端导入」自动解密 config.json）</span>
-        <textarea id="addToken" placeholder="粘贴 desktopToken（eyJ...）"></textarea></label>
-      <div class="row">
-        <label class="field"><span>名称（可选）</span><input id="addName" placeholder="desktop-account" /></label>
-        <label class="field"><span>分组（可选）</span><input id="addGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="addAccount()">用 Token 登录</button>
-        <button class="btn" onclick="importDesktop()">从本机桌面端导入 (4.5.1)</button>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>③ 手机号验证码登录</h2>
-      <div class="row">
-        <label class="field"><span>手机号</span><input id="phoneNum" placeholder="11 位手机号" autocomplete="tel" /></label>
-        <button class="btn" onclick="sendPhoneCode()">发送验证码</button>
-        <label class="field"><span>验证码</span><input id="phoneCode" placeholder="短信验证码" /></label>
-        <label class="field"><span>名称（可选）</span><input id="phoneName" placeholder="phone-account" /></label>
-        <label class="field"><span>分组（可选）</span><input id="phoneGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="verifyPhone()">验证并添加</button>
-      </div>
-      <div class="muted" id="phoneHint">验证码 5 分钟内有效；手机号登录仅保持当前会话，跨天自动签到推荐使用「① 账号密码登录」。</div>
-    </div>
-    <div class="panel">
-      <h2>账号池列表</h2>
-      ${accounts.length ? `<div style="overflow-x:auto"><table><thead><tr>
-        <th>账号 / 分组</th><th>登录方式</th><th>状态</th><th>免费 Token 额度</th><th>每日签到</th><th>钱包现金</th><th>模型凭据</th><th>操作</th>
-      </tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">还没有账号，请在上方添加账号密码或导入桌面端登录态。</div>'}
-    </div>`);
+  mount('#acctListWrap', `<div class="table-wrap"><table>
+    <thead><tr>
+      <th>账号 / 分组</th><th>登录方式</th><th>状态</th><th>免费 Token 额度</th><th>每日签到</th><th>钱包现金</th><th>模型凭据</th><th>操作</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`);
 }
 
-async function addAccount() {
-  const token = $('#addToken').value.trim();
-  if (!token) return toast('请粘贴 desktopToken', true);
-  try {
-    toast('正在登录并创建模型 Key…');
-    const res = await api('/admin/api/accounts', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'add', desktop_token: token, name: $('#addName').value.trim(), group: $('#addGroup').value.trim() }),
-    });
-    toast('账号已就绪：' + (res.account ? res.account.name : ''));
-    reload();
-  } catch (e) { toast(e.message, true); }
-}
-let phoneChallenge = null;
-async function addPasswordAccount() {
+$('#tab-accounts').addEventListener('click', (e) => {
+  const seg = e.target.closest('button[data-seg]');
+  if (seg) {
+    state.accountLoginTab = seg.dataset.seg;
+    syncAccountSeg();
+    return;
+  }
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id || '';
+  if (act === 'add-pw') return addPasswordAccount(btn);
+  if (act === 'add-token') return addAccount(btn);
+  if (act === 'import-desktop') return importDesktop(btn);
+  if (act === 'send-phone') return sendPhoneCode(btn);
+  if (act === 'verify-phone') return verifyPhone(btn);
+  if (act === 'acct-checkin') return runCheckin(id, false, btn);
+  if (act === 'acct-onlyfree') return toggleOnlyFree(id, btn.dataset.enable === 'true', btn);
+  if (act === 'acct-probe') return accountAction(id, 'probe', '', btn);
+  if (act === 'acct-refresh') return accountAction(id, 'refresh', '', btn);
+  if (act === 'acct-enable') return accountAction(id, 'enable', '', btn);
+  if (act === 'acct-disable') return accountAction(id, 'disable', '', btn);
+  if (act === 'acct-delete') return accountAction(id, 'delete', btn.dataset.name || id, btn);
+});
+
+async function addPasswordAccount(btn) {
   const username = $('#pwUser').value.trim();
   const password = $('#pwPass').value;
-  if (!username || !password) return toast('请填写账号与密码', true);
-  try {
-    toast('正在登录、签发模型 Key 并检查今日 3000w Token 福利…');
-    const res = await api('/admin/api/accounts', {
-      method: 'POST',
-      body: JSON.stringify({ action: 'add', username, password, name: $('#pwName').value.trim(), group: $('#pwGroup').value.trim() }),
-    });
-    $('#pwPass').value = '';
-    toast('账号已就绪：' + (res.account ? res.account.name : ''));
-    reload();
-  } catch (e) { toast(e.message, true); }
+  if (!username || !password) {
+    toast('请填写 SCNet 账号与密码', true);
+    (!username ? $('#pwUser') : $('#pwPass')).focus();
+    return;
+  }
+  await withBusy(btn, async () => {
+    try {
+      toast('正在登录、签发模型 Key 并检查今日 3000w Token 福利…', 'info');
+      const res = await api('/admin/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add', username, password, name: $('#pwName').value.trim(), group: $('#pwGroup').value.trim() }),
+      });
+      $('#pwPass').value = '';
+      $('#pwUser').value = '';
+      $('#pwName').value = '';
+      $('#pwGroup').value = '';
+      toast('账号已就绪：' + (res.account ? res.account.name : ''));
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
-async function sendPhoneCode() {
+async function addAccount(btn) {
+  const token = $('#addToken').value.trim();
+  if (!token) {
+    toast('请先粘贴 desktopToken', true);
+    $('#addToken').focus();
+    return;
+  }
+  await withBusy(btn, async () => {
+    try {
+      toast('正在登录并创建模型 Key…', 'info');
+      const res = await api('/admin/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add', desktop_token: token, name: $('#addName').value.trim(), group: $('#addGroup').value.trim() }),
+      });
+      $('#addToken').value = '';
+      $('#addName').value = '';
+      $('#addGroup').value = '';
+      toast('账号已就绪：' + (res.account ? res.account.name : ''));
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
+}
+async function sendPhoneCode(btn) {
   const phone = $('#phoneNum').value.trim();
-  if (!phone) return toast('请输入手机号', true);
-  try {
-    const res = await api('/admin/api/login/phone/send', { method: 'POST', body: JSON.stringify({ phone }) });
-    phoneChallenge = res.challenge;
-    const hint = $('#phoneHint');
-    if (hint) hint.textContent = `验证码已发送至 ${res.phone}，${Math.round((res.expires_in || 300) / 60)} 分钟内有效。`;
-    toast('验证码已发送');
-  } catch (e) { toast(e.message, true); }
+  if (!phone) {
+    toast('请输入 11 位手机号', true);
+    $('#phoneNum').focus();
+    return;
+  }
+  await withBusy(btn, async () => {
+    try {
+      const res = await api('/admin/api/login/phone/send', { method: 'POST', body: JSON.stringify({ phone }) });
+      state.phoneChallenge = res.challenge;
+      state.phoneHint = `验证码已发送至 ${res.phone}，${Math.round((res.expires_in || 300) / 60)} 分钟内有效。`;
+      if ($('#phoneHint')) $('#phoneHint').textContent = state.phoneHint;
+      toast('验证码已发送');
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
-async function verifyPhone() {
-  if (!phoneChallenge) return toast('请先发送验证码', true);
+async function verifyPhone(btn) {
+  if (!state.phoneChallenge) {
+    toast('请先发送短信验证码', true);
+    $('#phoneNum').focus();
+    return;
+  }
   const code = $('#phoneCode').value.trim();
-  if (!code) return toast('请输入验证码', true);
-  try {
-    toast('正在验证并创建模型 Key…');
-    const res = await api('/admin/api/login/phone/verify', {
-      method: 'POST',
-      body: JSON.stringify({ challenge: phoneChallenge, code, name: $('#phoneName').value.trim(), group: $('#phoneGroup').value.trim() }),
+  if (!code) {
+    toast('请输入短信验证码', true);
+    $('#phoneCode').focus();
+    return;
+  }
+  await withBusy(btn, async () => {
+    try {
+      toast('正在验证并创建模型 Key…', 'info');
+      const res = await api('/admin/api/login/phone/verify', {
+        method: 'POST',
+        body: JSON.stringify({ challenge: state.phoneChallenge, code, name: $('#phoneName').value.trim(), group: $('#phoneGroup').value.trim() }),
+      });
+      state.phoneChallenge = null;
+      state.phoneHint = '账号已添加。跨天自动签到推荐使用「账号密码登录」。';
+      $('#phoneCode').value = '';
+      if ($('#phoneHint')) $('#phoneHint').textContent = state.phoneHint;
+      toast('账号已就绪：' + (res.account ? res.account.name : ''));
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
+}
+async function importDesktop(btn) {
+  await withBusy(btn, async () => {
+    try {
+      const res = await api('/admin/api/import', { method: 'POST', body: JSON.stringify({}) });
+      toast(res.imported ? `已导入 ${res.imported} 个桌面端账号` : '桌面端账号已存在并完成同步');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
+}
+async function accountAction(id, action, name, btn) {
+  if (action === 'delete') {
+    const ok = await openConfirm({
+      title: `删除账号「${name || id}」？`,
+      desc: '删除后将移除该账号的本地会话与凭据记录，且无法撤销。如需临时暂停调度，建议改用「停用」。',
+      okText: '确认删除',
+      danger: true,
     });
-    phoneChallenge = null;
-    $('#phoneCode').value = '';
-    toast('账号已就绪：' + (res.account ? res.account.name : ''));
-    reload();
-  } catch (e) { toast(e.message, true); }
-}
-async function importDesktop() {
-  try {
-    const res = await api('/admin/api/import', { method: 'POST', body: JSON.stringify({}) });
-    toast(res.imported ? `已导入 ${res.imported} 个桌面端账号` : '桌面端账号已存在并完成同步');
-    reload();
-  } catch (e) { toast(e.message, true); }
-}
-async function accountAction(id, action) {
-  if (action === 'delete' && !confirm('确认删除该账号？')) return;
-  try {
-    await api('/admin/api/accounts', { method: 'POST', body: JSON.stringify({ action, id }) });
-    toast('已执行：' + action);
-    reload();
-  } catch (e) { toast(e.message, true); }
+    if (!ok) return;
+  }
+  const labels = { probe: '已刷新额度', refresh: '已完成重登与探测', enable: '账号已启用', disable: '账号已停用', delete: '账号已删除' };
+  await withBusy(btn, async () => {
+    try {
+      await api('/admin/api/accounts', { method: 'POST', body: JSON.stringify({ action, id }) });
+      toast(labels[action] || ('已执行：' + action));
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
+/* ---------------- Tab 3：网关密钥 ---------------- */
+function ensureKeysShell() {
+  if ($('#keyCreateCard')) return;
+  mount('#tab-keys', `
+    <div class="page-head">
+      <div>
+        <h1>网关密钥</h1>
+        <div class="sub">客户端使用这些密钥访问本网关（OpenAI 使用 <code>Authorization: Bearer</code> / Anthropic 使用 <code>x-api-key</code>）。</div>
+      </div>
+    </div>
+
+    <div class="panel" id="keyCreateCard">
+      <h2>签发新密钥</h2>
+      <div class="row">
+        <label class="field"><span>密钥名称</span><input id="keyName" placeholder="例如：claude-code / cherry-studio" /></label>
+        <label class="field"><span>绑定账号分组（可选，留空调度全池）</span><input id="keyGroup" placeholder="default" /></label>
+        <button class="btn primary" type="button" data-act="key-create">签发网关密钥</button>
+      </div>
+    </div>
+
+    <div id="newKeyBanner"></div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>已签发密钥</h2>
+        <span class="badge off" id="keyCountBadge">0 个密钥</span>
+      </div>
+      <div id="keyListWrap"></div>
+    </div>`);
+}
 function renderKeys() {
+  ensureKeysShell();
   const keys = state.data.keys || [];
+  $('#keyCountBadge').textContent = `${keys.length} 个密钥`;
+
+  if (state.lastCreatedKey) {
+    const lk = state.lastCreatedKey;
+    mount('#newKeyBanner', `
+      <div class="panel-banner">
+        <div>已签发新密钥 <b>${esc(lk.name || '未命名')}</b>：<code class="mono">${esc(maskKeyLocal(lk.key))}</code></div>
+        <div class="btn-group">
+          <button class="btn xs primary" type="button" data-act="banner-copy">${ICONS.copy}<span>复制完整密钥</span></button>
+          <button class="btn xs subtle" type="button" data-act="banner-close">${ICONS.x}</button>
+        </div>
+      </div>`);
+  } else {
+    mount('#newKeyBanner', '');
+  }
+
+  if (!keys.length) {
+    mount('#keyListWrap', '<div class="empty">还没有签发网关密钥，请在上方创建。</div>');
+    return;
+  }
   const rows = keys.map((k) => `<tr>
-    <td><div class="mono-sm">${esc(k.mask)}</div><div class="muted">${esc(k.name)}</div></td>
-    <td>${esc(k.group || '全部分组')}</td>
+    <td>
+      <div class="mono" style="font-size:12.5px;font-weight:550;color:var(--text)">${esc(k.mask)}</div>
+      <div class="muted" style="font-size:12px">${esc(k.name || '未命名')}</div>
+    </td>
+    <td>${k.group ? `<span class="badge info">${esc(k.group)}</span>` : '<span class="muted">全部分组</span>'}</td>
     <td>${keyBadge(k)}</td>
     <td class="mono-sm">${num(k.requests)}</td>
     <td class="mono-sm">${fmtTokens(k.tokens_in || 0)} / ${fmtTokens(k.tokens_out || 0)}</td>
     <td class="mono-sm">${k.last_used ? ago(k.last_used) : '—'}</td>
     <td style="white-space:nowrap">
-      <button class="btn small" onclick="copyKey('${esc(k.key)}')">复制</button>
-      <button class="btn small" onclick="keyAction('${esc(k.key)}','${k.enabled ? 'disable' : 'enable'}')">${k.enabled ? '停用' : '启用'}</button>
-      <button class="btn small danger" onclick="keyAction('${esc(k.key)}','delete')">删除</button>
+      <div class="btn-group">
+        <button class="btn xs" type="button" data-act="key-copy" data-key="${esc(k.key)}">${ICONS.copy}<span>复制</span></button>
+        <button class="btn xs" type="button" data-act="key-${k.enabled ? 'disable' : 'enable'}" data-key="${esc(k.key)}">${k.enabled ? '停用' : '启用'}</button>
+        <button class="btn xs danger" type="button" data-act="key-delete" data-key="${esc(k.key)}" data-mask="${esc(k.mask)}" data-name="${esc(k.name || '')}">删除</button>
+      </div>
     </td>
   </tr>`).join('');
 
-  mount('#tab-keys', `
-    <h1>网关密钥</h1>
-    <div class="sub">客户端使用这些密钥访问本网关（OpenAI 的 Authorization: Bearer / Anthropic 的 x-api-key）。</div>
-    <div class="panel">
-      <div class="row">
-        <label class="field"><span>密钥名称</span><input id="keyName" placeholder="claude-code / cherry-studio" /></label>
-        <label class="field"><span>绑定账号分组（可选，留空调度全池）</span><input id="keyGroup" placeholder="default" /></label>
-        <button class="btn primary" onclick="createKey()">签发网关密钥</button>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>已签发密钥</h2>
-      ${keys.length ? `<table><thead><tr><th>密钥</th><th>分组</th><th>状态</th><th>请求数</th><th>累计 Token（入 / 出）</th><th>最近使用</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">还没有签发网关密钥</div>'}
-    </div>`);
+  mount('#keyListWrap', `<div class="table-wrap"><table>
+    <thead><tr><th>密钥 / 名称</th><th>分组</th><th>状态</th><th>请求数</th><th>累计 Token（入 / 出）</th><th>最近使用</th><th>操作</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`);
 }
 
-async function createKey() {
-  try {
-    const res = await api('/admin/api/keys', { method: 'POST', body: JSON.stringify({ name: $('#keyName').value.trim(), group: $('#keyGroup').value.trim() }) });
-    await navigator.clipboard.writeText(res.key).catch(() => {});
-    toast('已签发并复制到剪贴板：' + res.key);
-    reload();
-  } catch (e) { toast(e.message, true); }
+$('#tab-keys').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === 'key-create') return createKey(btn);
+  if (act === 'banner-copy' && state.lastCreatedKey) {
+    const ok = await copyText(state.lastCreatedKey.key);
+    toast(ok ? '已复制完整密钥' : '复制失败，请手动复制', !ok);
+    return;
+  }
+  if (act === 'banner-close') {
+    state.lastCreatedKey = null;
+    renderKeys();
+    return;
+  }
+  const key = btn.dataset.key || '';
+  if (act === 'key-copy') {
+    const ok = await copyText(key);
+    if (ok) {
+      toast('已复制网关密钥');
+      const origNodes = Array.from(btn.childNodes).map((n) => n.cloneNode(true));
+      mount(btn, `${ICONS.check}<span>已复制</span>`);
+      setTimeout(() => { if (btn.isConnected) btn.replaceChildren(...origNodes); }, 1400);
+    } else {
+      toast('复制失败，请检查浏览器权限', true);
+    }
+    return;
+  }
+  if (act === 'key-enable') return keyAction(key, 'enable', '', btn);
+  if (act === 'key-disable') return keyAction(key, 'disable', '', btn);
+  if (act === 'key-delete') return keyAction(key, 'delete', btn.dataset.name || btn.dataset.mask, btn);
+});
+
+async function createKey(btn) {
+  const name = $('#keyName').value.trim();
+  const group = $('#keyGroup').value.trim();
+  await withBusy(btn, async () => {
+    try {
+      const res = await api('/admin/api/keys', { method: 'POST', body: JSON.stringify({ name, group }) });
+      $('#keyName').value = '';
+      $('#keyGroup').value = '';
+      state.lastCreatedKey = { key: res.key, name: res.name || name };
+      const copied = await copyText(res.key);
+      toast(`已签发密钥 ${maskKeyLocal(res.key)}${copied ? '（已复制到剪贴板）' : '（请点「复制」按钮）'}`);
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
-async function copyKey(key) {
-  try { await navigator.clipboard.writeText(key); toast('已复制'); } catch { toast('复制失败', true); }
-}
-async function keyAction(key, action) {
-  if (action === 'delete' && !confirm('确认删除该密钥？')) return;
-  try {
-    await api('/admin/api/keys', { method: 'POST', body: JSON.stringify({ action, key }) });
-    toast('已执行：' + action);
-    reload();
-  } catch (e) { toast(e.message, true); }
+async function keyAction(key, action, label, btn) {
+  if (action === 'delete') {
+    const ok = await openConfirm({
+      title: `删除密钥「${label || maskKeyLocal(key)}」？`,
+      desc: '删除后使用该密钥的所有客户端请求将立即被拦截（401），且无法恢复。',
+      okText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  const labels = { enable: '密钥已启用', disable: '密钥已停用', delete: '密钥已删除' };
+  await withBusy(btn, async () => {
+    try {
+      await api('/admin/api/keys', { method: 'POST', body: JSON.stringify({ action, key }) });
+      if (action === 'delete' && state.lastCreatedKey && state.lastCreatedKey.key === key) {
+        state.lastCreatedKey = null;
+      }
+      toast(labels[action] || ('已执行：' + action));
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
+/* ---------------- Tab 4：模型目录 ---------------- */
 function priceBadge(m) {
   if (m.free) return '<span class="badge ok">免费</span>';
   if (m.id === 'SCNet-Max' || m.id === 'GLM-5.3-Flash') return '<span class="badge ok">活动福利</span>';
   return `<span class="badge off">${esc(m.priceLabel || '计费')}</span>`;
 }
-
-function renderModels() {
-  const models = state.models || [];
-  const rows = models.map((m) => `<tr>
-    <td><div><b>${esc(m.name || m.id)}</b>${m.id === state.defaultModel ? ' <span class="badge ok">默认</span>' : ''}</div><div class="mono-sm">${esc(m.id)}</div></td>
-    <td class="mono-sm">${esc((m.brand || 'SCNetAI'))}</td>
-    <td class="mono-sm">${m.contextWindow ? num(Math.round(m.contextWindow / 1024)) + 'K' : '—'}</td>
-    <td class="mono-sm">${(m.protocols || []).map((p) => esc(p.replace('OPENAI_', 'O-'))).join(' · ')}</td>
-    <td>${priceBadge(m)}</td>
-    <td>${(m.input || []).includes('image') ? '文本+图片' : '文本'}</td>
-    <td><button class="btn small" onclick="setDefault('${esc(m.id)}')">设为默认</button></td>
-  </tr>`).join('');
-
+function isWelfareModel(m) {
+  return Boolean(m.free || m.id === 'SCNet-Max' || m.id === 'GLM-5.3-Flash');
+}
+function ensureModelsShell() {
+  if ($('#modelToolbar')) return;
   mount('#tab-models', `
-    <h1>模型目录</h1>
-    <div class="sub">目录由上游动态同步；当前默认模型：<b>${esc(state.defaultModel)}</b>（SCNet-Max 等 20+ 主力模型均原生支持 Chat / Responses / Anthropic 三协议）。</div>
-    <div class="panel">
-      <div class="row">
-        <button class="btn primary" onclick="refreshModels()">从上游刷新目录</button>
-        <span class="muted" style="align-self:center">当前 ${models.length} 个可用模型</span>
+    <div class="page-head">
+      <div>
+        <h1>模型目录</h1>
+        <div class="sub" id="modelSub"></div>
       </div>
     </div>
-    <div class="panel">
-      <div style="max-height:560px;overflow:auto">
-      <table><thead><tr><th>模型</th><th>厂商</th><th>上下文</th><th>原生支持协议</th><th>计费/福利</th><th>输入模态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
+
+    <div class="panel" id="modelToolbar">
+      <div class="row" style="margin-bottom:12px">
+        <div class="field-wrap has-lead" style="flex:1;min-width:220px">
+          <span class="field-lead">${ICONS.search}</span>
+          <input id="modelSearch" placeholder="即时搜索模型 ID、名称或厂商…" />
+          <button class="field-action hidden" id="modelSearchClear" type="button" aria-label="清空搜索">${ICONS.x}</button>
+        </div>
+        <button class="btn primary" type="button" data-act="model-refresh">从上游刷新目录</button>
       </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div class="filter-pills" id="modelFilters" role="group" aria-label="模型筛选">
+          <button class="pill-btn active" type="button" data-filter="all">全部</button>
+          <button class="pill-btn" type="button" data-filter="free">免费 / 福利</button>
+          <button class="pill-btn" type="button" data-filter="OPENAI_CHAT">Chat</button>
+          <button class="pill-btn" type="button" data-filter="OPENAI_RESPONSES">Responses</button>
+          <button class="pill-btn" type="button" data-filter="ANTHROPIC">Anthropic</button>
+          <button class="pill-btn" type="button" data-filter="image">支持图片</button>
+          <button class="pill-btn" type="button" data-filter="reasoning">推理</button>
+        </div>
+        <span class="mono-sm" id="modelCountLabel">0 个模型</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div id="modelTableWrap"></div>
     </div>`);
+
+  $('#modelSearch').addEventListener('input', (e) => {
+    state.modelQuery = e.target.value;
+    $('#modelSearchClear').classList.toggle('hidden', !state.modelQuery);
+    renderModelsTable();
+  });
+  $('#modelSearchClear').addEventListener('click', () => {
+    state.modelQuery = '';
+    $('#modelSearch').value = '';
+    $('#modelSearchClear').classList.add('hidden');
+    renderModelsTable();
+    $('#modelSearch').focus();
+  });
+}
+function renderModels() {
+  ensureModelsShell();
+  const sub = $('#modelSub');
+  mount(sub, `目录由上游动态同步；当前默认模型：<b>${esc(state.defaultModel)}</b>（主力模型原生支持 Chat / Responses / Anthropic 三协议）。`);
+  $$('#modelFilters button[data-filter]').forEach((b) => b.classList.toggle('active', b.dataset.filter === state.modelFilter));
+  if ($('#modelSearch') && $('#modelSearch').value !== state.modelQuery) {
+    $('#modelSearch').value = state.modelQuery;
+  }
+  $('#modelSearchClear').classList.toggle('hidden', !state.modelQuery);
+  renderModelsTable();
+}
+function renderModelsTable() {
+  const models = state.models || [];
+  const q = state.modelQuery.trim().toLowerCase();
+  const f = state.modelFilter;
+  const filtered = models.filter((m) => {
+    if (f === 'free' && !isWelfareModel(m)) return false;
+    if ((f === 'OPENAI_CHAT' || f === 'OPENAI_RESPONSES' || f === 'ANTHROPIC') && !(m.protocols || []).includes(f)) return false;
+    if (f === 'image' && !(m.input || []).includes('image')) return false;
+    if (f === 'reasoning' && !m.reasoning) return false;
+    if (q) {
+      const hay = `${m.id || ''} ${m.name || ''} ${m.brand || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  $('#modelCountLabel').textContent = `显示 ${filtered.length} / 共 ${models.length} 个模型`;
+  if (!filtered.length) {
+    mount('#modelTableWrap', '<div class="empty">没有匹配的模型，请调整搜索关键词或筛选条件。</div>');
+    return;
+  }
+  const rows = filtered.map((m) => {
+    const isDef = m.id === state.defaultModel;
+    const protos = (m.protocols || []).map((p) => {
+      const label = p === 'OPENAI_CHAT' ? 'Chat' : (p === 'OPENAI_RESPONSES' ? 'Responses' : (p === 'ANTHROPIC' ? 'Anthropic' : p));
+      return `<span class="proto-chip">${esc(label)}</span>`;
+    }).join('');
+    return `<tr>
+      <td>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <b>${esc(m.name || m.id)}</b>
+          ${isDef ? '<span class="badge ok mini">默认</span>' : ''}
+          ${m.reasoning ? '<span class="badge info mini">推理</span>' : ''}
+        </div>
+        <div class="mono-sm">${esc(m.id)}</div>
+      </td>
+      <td class="mono-sm">${esc(m.brand || 'SCNetAI')}</td>
+      <td class="mono-sm">${m.contextWindow ? num(Math.round(m.contextWindow / 1024)) + 'K' : '—'}</td>
+      <td><div class="proto-chips">${protos || '<span class="weak">—</span>'}</div></td>
+      <td>${priceBadge(m)}</td>
+      <td class="muted" style="font-size:12.5px">${(m.input || []).includes('image') ? '文本 + 图片' : '文本'}</td>
+      <td>
+        ${isDef
+          ? '<button class="btn xs subtle" type="button" disabled>当前默认</button>'
+          : `<button class="btn xs" type="button" data-act="model-default" data-id="${esc(m.id)}">设为默认</button>`}
+      </td>
+    </tr>`;
+  }).join('');
+
+  mount('#modelTableWrap', `<div class="table-wrap table-scroll"><table>
+    <thead><tr><th>模型</th><th>厂商</th><th>上下文</th><th>原生支持协议</th><th>计费 / 福利</th><th>输入模态</th><th>操作</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`);
 }
 
-async function refreshModels() {
-  try {
-    toast('正在刷新模型目录…');
-    await api('/admin/api/models', { method: 'POST', body: JSON.stringify({ action: 'refresh' }) });
-    toast('目录已刷新');
-    reload();
-  } catch (e) { toast(e.message, true); }
+$('#tab-models').addEventListener('click', (e) => {
+  const pill = e.target.closest('button[data-filter]');
+  if (pill) {
+    state.modelFilter = pill.dataset.filter;
+    $$('#modelFilters button[data-filter]').forEach((b) => b.classList.toggle('active', b === pill));
+    renderModelsTable();
+    return;
+  }
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  if (btn.dataset.act === 'model-refresh') refreshModels(btn);
+  if (btn.dataset.act === 'model-default') setDefault(btn.dataset.id, btn);
+});
+
+async function refreshModels(btn) {
+  await withBusy(btn, async () => {
+    try {
+      toast('正在从上游刷新模型目录…', 'info');
+      await api('/admin/api/models', { method: 'POST', body: JSON.stringify({ action: 'refresh' }) });
+      toast('模型目录已刷新');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
-async function setDefault(id) {
-  try {
-    await api('/admin/api/models', { method: 'POST', body: JSON.stringify({ action: 'default', default_model: id }) });
-    toast('默认模型：' + id);
-    reload();
-  } catch (e) { toast(e.message, true); }
+async function setDefault(id, btn) {
+  await withBusy(btn, async () => {
+    try {
+      await api('/admin/api/models', { method: 'POST', body: JSON.stringify({ action: 'default', default_model: id }) });
+      toast('默认模型已设为：' + id);
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
+/* ---------------- Tab 5：请求日志 ---------------- */
+function ensureLogsShell() {
+  if ($('#logLimit')) return;
+  mount('#tab-logs', `
+    <div class="page-head">
+      <div>
+        <h1>请求日志</h1>
+        <div class="sub">仅记录调用元数据、状态码与 Token 统计，绝不保存任何对话正文。</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="align-items:flex-end">
+        <label class="field" style="flex:0 0 120px;min-width:110px"><span>显示条数</span>
+          <select id="logLimit">
+            <option value="100">100 条</option>
+            <option value="200" selected>200 条</option>
+            <option value="500">500 条</option>
+            <option value="1000">1000 条</option>
+          </select>
+        </label>
+        <label class="field" style="flex:0 0 140px;min-width:125px"><span>状态筛选</span>
+          <select id="logStatus">
+            <option value="all">全部状态</option>
+            <option value="ok">2xx 成功</option>
+            <option value="err">4xx / 5xx 异常</option>
+            <option value="sse">SSE 流式</option>
+          </select>
+        </label>
+        <label class="field" style="flex:1;min-width:200px"><span>关键词过滤</span>
+          <div class="field-wrap has-lead">
+            <span class="field-lead">${ICONS.search}</span>
+            <input id="logSearch" placeholder="按端点、模型、账号或错误信息筛选…" />
+          </div>
+        </label>
+        <button class="btn subtle" id="logClearBtn" type="button">清空筛选</button>
+        <button class="btn primary" id="logRefreshBtn" type="button">刷新</button>
+      </div>
+      <div class="mono-sm" id="logCountLabel" style="margin-top:10px">0 条记录</div>
+    </div>
+
+    <div class="panel" id="logTable"></div>`);
+
+  $('#logLimit').addEventListener('change', () => loadLogs($('#logRefreshBtn')));
+  $('#logStatus').addEventListener('change', (e) => {
+    state.logStatus = e.target.value;
+    renderLogs();
+  });
+  $('#logSearch').addEventListener('input', (e) => {
+    state.logQuery = e.target.value;
+    renderLogs();
+  });
+  $('#logClearBtn').addEventListener('click', () => {
+    state.logQuery = '';
+    state.logStatus = 'all';
+    $('#logSearch').value = '';
+    $('#logStatus').value = 'all';
+    renderLogs();
+  });
+  $('#logRefreshBtn').addEventListener('click', (e) => loadLogs(e.currentTarget));
+}
 function renderLogs() {
+  ensureLogsShell();
   const logs = state.logs || [];
-  const rows = [...logs].reverse().map((l) => `<tr>
-    <td class="mono-sm">${fmtTime(l.time)}</td>
-    <td>${esc(l.endpoint)}${l.stream ? ' <span class="badge off">SSE</span>' : ''}</td>
+  const q = state.logQuery.trim().toLowerCase();
+  const stFilter = state.logStatus;
+  const filtered = [...logs].reverse().filter((l) => {
+    const code = l.status || 200;
+    if (stFilter === 'ok' && code >= 400) return false;
+    if (stFilter === 'err' && code < 400) return false;
+    if (stFilter === 'sse' && !l.stream) return false;
+    if (q) {
+      const hay = `${l.endpoint || ''} ${l.model || ''} ${l.account || ''} ${code} ${l.err || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  $('#logCountLabel').textContent = `显示 ${filtered.length} / 共 ${logs.length} 条记录`;
+  const hasFilter = Boolean(q || stFilter !== 'all');
+  $('#logClearBtn').disabled = !hasFilter;
+
+  if (!filtered.length) {
+    mount('#logTable', `<div class="empty">${logs.length ? '当前筛选条件下没有匹配的日志记录' : '暂无请求日志'}</div>`);
+    return;
+  }
+  const rows = filtered.map((l) => `<tr>
+    <td class="mono-sm" style="white-space:nowrap">${fmtTime(l.time)}</td>
+    <td><span class="mono" style="font-size:12.5px">${esc(l.endpoint)}</span>${l.stream ? ' <span class="badge info mini">SSE</span>' : ''}</td>
     <td class="mono-sm">${esc(l.model)}</td>
-    <td>${esc(l.account)}</td>
+    <td style="font-size:12.5px">${esc(l.account)}</td>
     <td>${logBadge(l.status)}</td>
-    <td class="mono-sm">${l.latency_ms} ms</td>
-    <td class="mono-sm">${l.tokens_in || 0}/${l.tokens_out || 0}</td>
-    <td class="mono-sm" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">${esc(l.err || '')}</td>
+    <td class="mono-sm" style="white-space:nowrap">${num(l.latency_ms)} ms</td>
+    <td class="mono-sm" style="white-space:nowrap">${num(l.tokens_in || 0)} / ${num(l.tokens_out || 0)}</td>
+    <td class="mono-sm" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${l.err ? 'var(--bad)' : 'var(--text-tertiary)'}" title="${esc(l.err || '')}">${esc(l.err || '—')}</td>
   </tr>`).join('');
 
-  if (!$('#logLimit')) {
-    mount('#tab-logs', `
-      <h1>请求日志</h1>
-      <div class="sub">仅记录调用元数据与 Token 统计，不落任何对话正文。</div>
-      <div class="panel">
-        <div class="row">
-          <label class="field" style="max-width:160px"><span>显示条数</span>
-            <select id="logLimit" onchange="loadLogs()">
-              <option>100</option><option selected>200</option><option>500</option><option>1000</option>
-            </select></label>
-          <button class="btn" onclick="loadLogs()">刷新</button>
-        </div>
-      </div>
-      <div class="panel" id="logTable"></div>`);
-  }
-  mount('#logTable', logs.length
-    ? `<div style="max-height:600px;overflow:auto"><table><thead><tr><th>时间</th><th>端点</th><th>模型</th><th>账号</th><th>状态</th><th>耗时</th><th>Token (入/出)</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : '<div class="empty">暂无请求日志</div>');
+  mount('#logTable', `<div class="table-wrap table-scroll"><table>
+    <thead><tr><th>时间</th><th>端点</th><th>模型</th><th>账号</th><th>状态</th><th>耗时</th><th>Token (入 / 出)</th><th>错误</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`);
 }
 
+/* ---------------- Tab 6：系统设置 ---------------- */
 function renderSettings() {
   const s = state.data.settings || {};
   mount('#tab-settings', `
-    <h1>系统设置</h1>
-    <div class="sub">修改后立即生效并持久化到状态文件。</div>
+    <div class="page-head">
+      <div>
+        <h1>系统设置</h1>
+        <div class="sub">所有变更在点击「保存设置」后立即生效并持久化到状态文件。</div>
+      </div>
+    </div>
+
     <div class="panel">
       <h2>每日福利与额度保护</h2>
-      <label class="check"><input id="setAutoCheckin" type="checkbox" ${!s.disable_auto_checkin ? 'checked' : ''} />启用每日自动签到（按北京时间自动领取客户端每日 3000 万 Token 福利，失败自动重试）</label>
-      <label class="check"><input id="setEnforceOnlyFree" type="checkbox" ${s.enforce_only_free ? 'checked' : ''} />自动开启上游「仅使用免费额度」保护（免费额度用尽后返回 434 并自动换号，绝不扣除钱包现金）</label>
+      <div class="switch-list">
+        <label class="switch-row" for="setAutoCheckin">
+          <div class="switch-copy">
+            <div class="switch-title">启用每日自动签到</div>
+            <div class="switch-desc">按北京时间自动领取客户端每日 3000 万 Token 福利，失败自动在下一周期重试。</div>
+          </div>
+          <span class="switch">
+            <input id="setAutoCheckin" type="checkbox" ${!s.disable_auto_checkin ? 'checked' : ''} />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </span>
+        </label>
+        <label class="switch-row" for="setEnforceOnlyFree">
+          <div class="switch-copy">
+            <div class="switch-title">自动开启上游「仅使用免费额度」保护</div>
+            <div class="switch-desc">免费额度用尽后上游返回 434 并自动换号，绝不扣除钱包现金余额。</div>
+          </div>
+          <span class="switch">
+            <input id="setEnforceOnlyFree" type="checkbox" ${s.enforce_only_free ? 'checked' : ''} />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </span>
+        </label>
+      </div>
     </div>
+
     <div class="panel">
       <h2>调度与路由</h2>
-      <div class="row">
-        <label class="field" style="max-width:150px"><span>请求超时（秒）</span><input id="setTimeout" type="number" value="${Number(s.request_timeout || 600)}" /></label>
-        <label class="field" style="max-width:130px"><span>最大换号重试</span><input id="setRetries" type="number" value="${Number(s.max_retries || 3)}" /></label>
-        <label class="field" style="max-width:130px"><span>日志保留条数</span><input id="setLogKeep" type="number" value="${Number(s.log_keep || 500)}" /></label>
-        <label class="field" style="max-width:150px"><span>额度探测周期（分）</span><input id="setProbe" type="number" value="${Number(s.probe_minutes || 15)}" /></label>
-        <label class="field" style="max-width:150px"><span>会话保活周期（分）</span><input id="setSession" type="number" value="${Number(s.session_minutes || 20)}" /></label>
+      <div class="row" style="margin-bottom:14px">
+        <label class="field"><span>请求超时（秒）</span><input id="setTimeout" type="number" min="1" value="${Number(s.request_timeout || 600)}" /></label>
+        <label class="field"><span>最大换号重试</span><input id="setRetries" type="number" min="1" value="${Number(s.max_retries || 3)}" /></label>
+        <label class="field"><span>日志保留条数</span><input id="setLogKeep" type="number" min="10" value="${Number(s.log_keep || 500)}" /></label>
+        <label class="field"><span>额度探测周期（分）</span><input id="setProbe" type="number" min="0" value="${Number(s.probe_minutes != null ? s.probe_minutes : 15)}" /></label>
+        <label class="field"><span>会话保活周期（分）</span><input id="setSession" type="number" min="0" value="${Number(s.session_minutes != null ? s.session_minutes : 20)}" /></label>
       </div>
-      <label class="field"><span>兜底模型（无法识别的模型名回落到它）</span><input id="setFallback" value="${esc(s.fallback_model || '')}" /></label>
-      <label class="field"><span>模型别名（JSON，如 {"gpt-4o":"SCNet-Max","claude-sonnet-4":"SCNet-Max"}）</span><textarea id="setAliases">${esc(JSON.stringify(s.model_aliases || {}, null, 2))}</textarea></label>
-      <label class="field"><span>CORS 允许源（逗号分隔；留空 = 仅本机回环）</span><input id="setCORS" value="${esc(s.cors_origin || '')}" /></label>
-      <label class="field"><span>修改管理密码（留空表示保持不变）</span><input id="setPassword" type="password" placeholder="${s.has_password ? '已设置' : '未设置'}" /></label>
-      <div class="row">
-        <button class="btn primary" onclick="saveSettings()">保存设置</button>
-        <button class="btn danger" onclick="resetStats()">重置统计</button>
+      <label class="field"><span>兜底模型（无法识别的模型名回落到该模型）</span><input id="setFallback" value="${esc(s.fallback_model || '')}" placeholder="留空则使用默认模型" /></label>
+      <label class="field">
+        <span>模型别名（JSON 对象，例如 {"gpt-4o":"SCNet-Max","claude-sonnet-4":"SCNet-Max"}）</span>
+        <textarea id="setAliases">${esc(JSON.stringify(s.model_aliases || {}, null, 2))}</textarea>
+        <div class="field-error" id="aliasErr"></div>
+      </label>
+      <label class="field"><span>CORS 允许源（逗号分隔；留空表示仅本机回环）</span><input id="setCORS" value="${esc(s.cors_origin || '')}" placeholder="留空默认仅回环" /></label>
+      <label class="field">
+        <span>修改管理密码（留空表示保持不变）</span>
+        <div class="field-wrap">
+          <input id="setPassword" type="password" placeholder="${s.has_password ? '已设置，留空保持不变' : '未设置'}" autocomplete="new-password" />
+          <button class="field-action" id="setPwToggle" type="button" aria-label="显示密码"></button>
+        </div>
+      </label>
+      <div class="btn-group" style="margin-top:6px">
+        <button class="btn primary" type="button" data-act="save-settings">保存设置</button>
+        <button class="btn danger" type="button" data-act="reset-stats">重置统计</button>
       </div>
     </div>
+
     <div class="panel">
       <h2>运行信息</h2>
-      <div class="mono-sm" style="line-height:1.9">
-        版本：${esc(state.data.version || 'dev')}<br/>
-        状态文件加密：${state.data.master_key ? 'AES-256-GCM 已启用' : '明文（建议配置 SCNET2API_MASTER_KEY）'}<br/>
-        模型目录更新：${fmtTime(state.data.models_updated)}<br/>
-        统计起始时间：${fmtTime((state.data.stats || {}).started_at)}
+      <div class="kv-list">
+        <div class="kv-row"><span class="kv-k">版本</span><span class="kv-v">${esc(state.data.version || 'dev')}</span></div>
+        <div class="kv-row"><span class="kv-k">状态文件加密</span><span class="kv-v">${state.data.master_key ? 'AES-256-GCM 已启用' : '明文（建议配置 SCNET2API_MASTER_KEY）'}</span></div>
+        <div class="kv-row"><span class="kv-k">模型目录更新</span><span class="kv-v">${fmtTime(state.data.models_updated)}</span></div>
+        <div class="kv-row"><span class="kv-k">统计起始时间</span><span class="kv-v">${fmtTime((state.data.stats || {}).started_at)}</span></div>
       </div>
     </div>`);
+
+  bindPasswordToggle($('#setPassword'), $('#setPwToggle'));
+  $('#setAliases').addEventListener('input', () => {
+    const errEl = $('#aliasErr');
+    try {
+      const parsed = JSON.parse($('#setAliases').value || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        errEl.textContent = '模型别名必须是 JSON 对象（键值映射）';
+      } else {
+        errEl.textContent = '';
+      }
+    } catch {
+      errEl.textContent = '模型别名不是合法 JSON，请修正后再保存';
+    }
+  });
 }
 
-async function saveSettings() {
+$('#tab-settings').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  if (btn.dataset.act === 'save-settings') saveSettings(btn);
+  if (btn.dataset.act === 'reset-stats') resetStats(btn);
+});
+
+async function saveSettings(btn) {
   let aliases = {};
-  try { aliases = JSON.parse($('#setAliases').value || '{}'); } catch { return toast('模型别名不是合法 JSON', true); }
+  const errEl = $('#aliasErr');
+  try {
+    aliases = JSON.parse($('#setAliases').value || '{}');
+    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) {
+      throw new Error('模型别名必须是 JSON 对象');
+    }
+    errEl.textContent = '';
+  } catch (err) {
+    errEl.textContent = '模型别名不是合法 JSON，请修正后再保存';
+    toast('模型别名不是合法 JSON', true);
+    $('#setAliases').focus();
+    return;
+  }
+  const probeVal = $('#setProbe').value.trim();
+  const sessVal = $('#setSession').value.trim();
   const body = {
     model_aliases: aliases,
     request_timeout: Number($('#setTimeout').value || 600),
@@ -844,42 +2690,61 @@ async function saveSettings() {
     log_keep: Number($('#setLogKeep').value || 500),
     fallback_model: $('#setFallback').value.trim(),
     cors_origin: $('#setCORS').value.trim(),
-    probe_minutes: Number($('#setProbe').value || 15),
-    session_minutes: Number($('#setSession').value || 20),
+    probe_minutes: probeVal === '' ? 15 : Number(probeVal),
+    session_minutes: sessVal === '' ? 20 : Number(sessVal),
     disable_auto_checkin: !$('#setAutoCheckin').checked,
     enforce_only_free: $('#setEnforceOnlyFree').checked,
   };
   const pw = $('#setPassword').value;
   if (pw) body.admin_password = pw;
-  try {
-    await api('/admin/api/settings', { method: 'POST', body: JSON.stringify(body) });
-    if (pw) {
-      const res = await fetch('/admin/api/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw }),
-      });
-      if (!res.ok) { toast('口令已保存，请重新登录', true); showGate(); return; }
-      $('#setPassword').value = '';
+  await withBusy(btn, async () => {
+    try {
+      await api('/admin/api/settings', { method: 'POST', body: JSON.stringify(body) });
+      if (pw) {
+        const res = await fetch('/admin/api/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pw }),
+        });
+        if (!res.ok) {
+          toast('口令已保存，请重新登录', true);
+          showGate();
+          return;
+        }
+        $('#setPassword').value = '';
+      }
+      toast('系统设置已保存');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
     }
-    toast('设置已保存');
-    reload();
-  } catch (e) { toast(e.message, true); }
+  });
 }
-async function resetStats() {
-  if (!confirm('确认重置累计统计？')) return;
-  try {
-    await api('/admin/api/stats', { method: 'POST', body: '{}' });
-    toast('统计已重置');
-    reload();
-  } catch (e) { toast(e.message, true); }
+
+async function resetStats(btn) {
+  const ok = await openConfirm({
+    title: '重置累计统计？',
+    desc: '累计请求数、失败数与转发 Token 统计将被清零，此操作无法撤销。账号额度与网关密钥不受影响。',
+    okText: '确认重置',
+    danger: true,
+  });
+  if (!ok) return;
+  await withBusy(btn, async () => {
+    try {
+      await api('/admin/api/stats', { method: 'POST', body: '{}' });
+      toast('累计统计已重置');
+      await reload();
+    } catch (e) {
+      if (e.message !== '需要管理口令') toast(e.message, true);
+    }
+  });
 }
 
 /* ---------------- 启动 ---------------- */
 reload();
 setInterval(() => {
-  if (state.tab === 'overview') loadOverview();
+  if (state.tab === 'overview' && state.data) loadOverview();
 }, 20000);
 </script>
 </body>
