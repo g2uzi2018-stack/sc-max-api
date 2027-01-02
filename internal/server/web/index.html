@@ -1575,10 +1575,25 @@ function render() {
 /* ---------------- 状态徽章 ---------------- */
 function checkinBadge(c) {
   if (!c) return '<span class="badge off">未签到</span>';
+  if (c.status === 'ok' && !c.success_day) return '<span class="badge ok">福利已处理 · 未确认每日签到</span>';
   if (c.status === 'ok') return `<span class="badge ok">已领 (${esc(c.day)})</span>`;
+  if (c.status === 'review') return '<span class="badge warn">发现福利 · 未自动领取</span>';
   if (c.status === 'no_activity') return '<span class="badge warn">暂无每日活动</span>';
   if (c.status === 'partial') return '<span class="badge warn">部分成功</span>';
   return '<span class="badge err">失败</span>';
+}
+function checkinDetails(c) {
+  if (!c || !Array.isArray(c.items) || !c.items.length) return '';
+  const labels = {daily:'每日', once:'一次性', periodic:'其他周期', unknown:'周期待确认', ineligible:'不符合条件'};
+  const rows = c.items.map(item => {
+    const state = item.redeem_state === 'claimed' ? '已领' : item.redeem_state === 'unclaimed' ? '未领（不代表可领）' : '';
+    const note = [item.activity_name || '未命名福利', labels[item.kind] || '未分类', item.reason,
+      item.status === 'failed' ? '状态或领取失败' : item.message,
+      state && `${item.observed_day || c.day} 观察：${state}`,
+      item.change_day && `${item.change_day} 跨日由已领变未领，周期仍需核实`];
+    return `<li>${esc(note.filter(Boolean).join(' · '))}</li>`;
+  });
+  return `<details class="mono-sm"><summary>查看 ${rows.length} 项福利</summary><ul>${rows.join('')}</ul></details>`;
 }
 function accountBadge(a) {
   if (!a.enabled) return '<span class="badge off">停用</span>';
@@ -1737,6 +1752,7 @@ function renderOverview() {
           <div>${quotaMiniView(a.free_quota)}</div>
           <div class="acct-checkin-col" style="text-align:right">
             ${checkinBadge(a.checkin)}
+            ${checkinDetails(a.checkin)}
             <div class="mono-sm" style="margin-top:4px">${esc(a.checkin ? (a.checkin.message || '') : '')}</div>
           </div>
         </div>`).join('') : '<div class="empty">还没有账号，请前往「账号与福利」页使用账号密码登录或从桌面端导入。</div>'}
@@ -2029,6 +2045,7 @@ function renderAccounts() {
       <td>${quotaMiniView(a.free_quota)}</td>
       <td>
         ${checkinBadge(a.checkin)}
+        ${checkinDetails(a.checkin)}
         <div class="mono-sm" style="margin-top:3px;max-width:160px">${esc(a.checkin ? (a.checkin.message || '') : '')}</div>
       </td>
       <td class="mono-sm">${balanceCell(a)}</td>

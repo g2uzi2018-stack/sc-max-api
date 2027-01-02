@@ -43,7 +43,7 @@ func TestClaimActivitiesIdempotentAndSoldOutGuard(t *testing.T) {
 						},
 						{
 							"marketActivityId": "ACT_SOLDOUT",
-							"activityName":     "每日限量测试包",
+							"activityName":     "每日限领一次的限量测试包",
 							"hasResource":      true,
 							"eligible":         true,
 							"status":           "enable",

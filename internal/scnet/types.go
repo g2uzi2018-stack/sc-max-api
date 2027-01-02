@@ -283,7 +283,12 @@ type ActivityClaimItem struct {
 	ActivityCode string `json:"activity_code"`
 	ActivityName string `json:"activity_name,omitempty"`
 	Daily        bool   `json:"daily,omitempty"`
-	Status       string `json:"status"` // claimed / already / skipped / failed / ineligible
+	Kind         string `json:"kind,omitempty"` // daily / periodic / once / unknown / ineligible
+	Reason       string `json:"reason,omitempty"`
+	RedeemState  string `json:"redeem_state,omitempty"` // claimed / unclaimed；最近一次有效观测
+	ObservedDay  string `json:"observed_day,omitempty"`
+	ChangeDay    string `json:"change_day,omitempty"` // 跨日观察到已领变未领，不等于每日可领
+	Status       string `json:"status"`               // claimed / already / skipped / failed / ineligible
 	Message      string `json:"message,omitempty"`
 	EndTime      string `json:"end_time,omitempty"`
 }
@@ -292,7 +297,7 @@ type ActivityClaimItem struct {
 type CheckinStatus struct {
 	Day          string              `json:"day"`
 	SuccessDay   string              `json:"success_day,omitempty"`
-	Status       string              `json:"status"` // ok / partial / no_activity / error
+	Status       string              `json:"status"` // ok / partial / no_activity / review / error
 	ClaimedCount int                 `json:"claimed_count"`
 	AlreadyCount int                 `json:"already_count"`
 	CheckedAt    int64               `json:"checked_at"`

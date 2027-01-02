@@ -304,8 +304,9 @@ func NeedsAutoCheckin(a *scnet.Account, now time.Time) bool {
 	if a.Checkin.SuccessDay == today {
 		return false
 	}
-	// 当天暂无生效活动时每小时复查一次（兼容零点后稍晚才上架的新一期活动，同时避免每 10 分钟高频刷接口）。
-	if a.Checkin.Day == today && a.Checkin.Status == "no_activity" && now.Unix()-a.Checkin.CheckedAt < 3600 {
+	// 未发现活动或只有待确认福利时按小时复查；北京时间跨日不受此限制。
+	idle := a.Checkin.Status == "no_activity" || a.Checkin.Status == "review"
+	if a.Checkin.Day == today && idle && now.Unix()-a.Checkin.CheckedAt < 3600 {
 		return false
 	}
 	return true
@@ -358,6 +359,7 @@ func (s *Server) CheckinAccount(ctx context.Context, id string, claimAll bool) (
 	}
 
 	s.Store.UpdateAccount(id, func(a *scnet.Account) {
+		st.CompareObservations(a.Checkin)
 		a.Checkin = st
 	})
 	_ = s.Store.Save()

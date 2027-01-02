@@ -27,14 +27,6 @@ type publishedActivity struct {
 	EndTime               string `json:"endTime"`
 }
 
-func (a publishedActivity) isDaily() bool {
-	if strings.EqualFold(strings.TrimSpace(a.MarketActivityID), DefaultDailyActivityCode) {
-		return true
-	}
-	text := strings.ToLower(a.ActivityName + " " + a.ActivityDesc + " " + a.Description)
-	return strings.Contains(text, "每日") || strings.Contains(text, "每天") || strings.Contains(text, "daily")
-}
-
 // ClaimActivities 动态枚举客户端已发布福利活动并幂等领取。
 //
 // claimAll 为 false（自动签到默认行为）时，只自动领取每日周期性活动（如每日 3000 万 Token），
@@ -64,7 +56,9 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 		CheckedAt: now.Unix(),
 	}
 
-	var targetedCount, failedCount int
+	var targetedCount, failedCount, dailyCount int
+	var pending []int
+	seen := make(map[string]bool)
 	for _, act := range activities {
 		code := strings.TrimSpace(act.MarketActivityID)
 		if code == "" {
@@ -83,32 +77,52 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 			continue
 		}
 
-		daily := act.isDaily()
+		if seen[code] {
+			continue
+		}
+		seen[code] = true
+		kind, reason := act.classify()
 		item := ActivityClaimItem{
 			ActivityCode: code,
 			ActivityName: strings.TrimSpace(act.ActivityName),
-			Daily:        daily,
+			Daily:        kind == "daily",
+			Kind:         kind,
+			Reason:       reason,
 			EndTime:      strings.TrimSpace(act.EndTime),
 		}
 
-		if act.Eligible != nil && !*act.Eligible {
+		if kind == "ineligible" {
 			item.Status = "ineligible"
 			item.Message = firstNonEmpty(act.EligibilityReasonCode, "当前账号不符合参与条件")
 			out.Items = append(out.Items, item)
 			continue
 		}
-		if !claimAll && !daily {
+		if !claimAll && !item.Daily {
 			item.Status = "skipped"
-			item.Message = "非每日周期活动（可在控制台手动一键领取）"
+			item.Message = "未自动领取"
+			if kind == "unknown" {
+				pending = append(pending, len(out.Items))
+			}
 			out.Items = append(out.Items, item)
 			continue
 		}
 
 		targetedCount++
+		if item.Daily {
+			dailyCount++
+		}
 		claimed, statusErr := c.checkRedeemStatus(ctx, sess, code)
-		if statusErr == nil && claimed {
+		if statusErr != nil {
+			failedCount++
+			item.Status = "failed"
+			item.Message = "无法确认领取状态，未发起领取"
+			out.Items = append(out.Items, item)
+			continue
+		}
+		if claimed {
 			item.Status = "already"
-			item.Message = "今日已领取"
+			item.Message = "上游显示已领取"
+			item.RedeemState = "claimed"
 			out.AlreadyCount++
 			out.Items = append(out.Items, item)
 			continue
@@ -119,33 +133,37 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 		confirmed, verifyErr := c.checkRedeemStatus(ctx, sess, code)
 		if verifyErr == nil && confirmed {
 			item.Status = "claimed"
+			item.RedeemState = "claimed"
 			item.Message = "领取成功"
 			out.ClaimedCount++
 			out.Items = append(out.Items, item)
 			continue
 		}
-		if claimErr == nil && verifyErr != nil {
-			// 上游领取已返回 code=0，仅状态回查抖动：按领取成功记账。
-			item.Status = "claimed"
-			item.Message = "领取成功"
-			out.ClaimedCount++
-			out.Items = append(out.Items, item)
-			continue
-		}
-
 		failedCount++
 		item.Status = "failed"
 		if claimErr != nil {
 			item.Message = claimErr.Error()
 		} else if verifyErr != nil {
-			item.Message = verifyErr.Error()
+			item.Message = "已提交，领取结果待核实"
 		} else {
 			item.Message = "领取后状态未确认为已领取"
 		}
 		out.Items = append(out.Items, item)
 	}
 
+	// 观察在正常领取之后执行，不占用每日任务的时间预算，也不计入签到数。
+	if len(pending) > 0 {
+		c.observeUnknown(ctx, sess, out, pending)
+	}
+	for i := range out.Items {
+		if out.Items[i].RedeemState != "" {
+			out.Items[i].ObservedDay = today
+		}
+	}
 	switch {
+	case targetedCount == 0 && len(out.Items) > 0:
+		out.Status = "review"
+		out.Message = fmt.Sprintf("发现 %d 项福利，未自动领取（周期待确认 %d 项）", len(out.Items), len(pending))
 	case targetedCount == 0:
 		out.Status = "no_activity"
 		out.Message = "当前暂无生效中的每日 Token 活动"
@@ -157,14 +175,35 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 		out.Message = fmt.Sprintf("成功 %d，已领 %d，失败 %d", out.ClaimedCount, out.AlreadyCount, failedCount)
 	default:
 		out.Status = "ok"
-		out.SuccessDay = today
+		if dailyCount > 0 {
+			out.SuccessDay = today
+		}
 		if out.ClaimedCount > 0 {
 			out.Message = fmt.Sprintf("新领取 %d 项活动福利", out.ClaimedCount)
 		} else {
-			out.Message = "今日福利均已领取"
+			out.Message = "目标福利已领取"
 		}
 	}
 	return out, nil
+}
+
+func (c *Client) observeUnknown(parent context.Context, sess *Session, out *CheckinStatus, pending []int) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	// 按小时轮换，每次至多查询三项。状态从未参与自动领取准入。
+	start := int(out.CheckedAt / 3600 % int64(len(pending)))
+	for i := 0; i < min(3, len(pending)) && ctx.Err() == nil; i++ {
+		item := &out.Items[pending[(start+i)%len(pending)]]
+		claimed, err := c.checkRedeemStatus(ctx, sess, item.ActivityCode)
+		switch {
+		case err != nil:
+			item.Message = "状态未确认，未自动领取"
+		case claimed:
+			item.RedeemState = "claimed"
+		default:
+			item.RedeemState = "unclaimed"
+		}
+	}
 }
 
 func (c *Client) activityHeaders() http.Header {
@@ -222,17 +261,27 @@ func (c *Client) checkRedeemStatus(ctx context.Context, sess *Session, activityC
 	if err != nil {
 		return false, err
 	}
-	var b bool
-	if json.Unmarshal(raw, &b) == nil {
-		return b, nil
+	switch strings.TrimSpace(string(raw)) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
 	}
 	var obj struct {
-		Status any `json:"status"`
+		ActivityCode string          `json:"activityCode"`
+		Status       json.RawMessage `json:"status"`
 	}
-	if err := DecodeJSON(raw, &obj); err != nil {
-		return false, err
+	if json.Unmarshal(raw, &obj) != nil || (obj.ActivityCode != "" && obj.ActivityCode != activityCode) {
+		return false, fmt.Errorf("领取状态响应无效")
 	}
-	return anyString(obj.Status) == "20", nil
+	switch string(obj.Status) {
+	case "20", `"20"`:
+		return true, nil
+	case "0", `"0"`:
+		return false, nil
+	default:
+		return false, fmt.Errorf("领取状态未知")
+	}
 }
 
 func (c *Client) claimAndRedeem(ctx context.Context, sess *Session, activityCode string) error {
