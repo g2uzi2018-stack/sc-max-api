@@ -11,7 +11,53 @@ const (
 	perPerson   = `(每人|每[个位]?用户|每个?账号)?`
 )
 
-// 周期只决定自动领取权限。活动存续时间、额度有效期和领取状态均不是周期证据。
+// 仅接受完整的直领说明；名称含福利、零元试用或未领取均不构成免费证据。
+func (a publishedActivity) freeDirect(approved bool) bool {
+	if (a.Eligible == nil && !approved) || (a.Eligible != nil && !*a.Eligible) || a.EligibilityReasonCode != "" {
+		return false
+	}
+	if a.ActivityTime != "" {
+		if _, ok := parseBeijingTime(a.ActivityTime, false); !ok {
+			return false
+		}
+	}
+	if a.EndTime != "" {
+		if _, ok := parseBeijingTime(a.EndTime, true); !ok {
+			return false
+		}
+	}
+	if notDaily.MatchString(strings.ToLower(a.ActivityName)) || conflictingTitle.MatchString(a.ActivityName) {
+		return false
+	}
+	if approved {
+		text := strings.ToLower(a.ActivityDesc + "\n" + a.Description)
+		return !conflictingTitle.MatchString(text) && !notDaily.MatchString(text)
+	}
+	matched := false
+	for i, field := range []string{a.ActivityName, a.ActivityDesc, a.Description} {
+		text := strings.TrimRight(strings.TrimSpace(field), "。！!")
+		switch text {
+		case "免费直接领取", "可直接免费领取", "直接免费领取", "免费一键领取", "一键免费领取", "免费领取，无需任何条件":
+			matched = true
+		case "":
+		default:
+			if i != 0 {
+				return false
+			}
+		}
+	}
+	return matched
+}
+
+var unsafeBenefit = regexp.MustCompile(`(?i)付|费率|购|金额|款|钱|[0-9] *元|价|额度抵|积分|扣|兑|充值|消费|开通|订|续|试用|会员|任务|邀请|分享|绑定|实名|抽奖|签约|激活|禁止|需要|完成|后领|pay|purchase|subscribe|trial|[$¥￥]`)
+
+var conflictingTitle = regexp.MustCompile(`(?i)非免费|不免费|不可|不能|无法|限时试|有偿|收费|需先|仅限|not free|paid|requires`)
+
+func (a publishedActivity) conditional() bool {
+	return unsafeBenefit.MatchString(a.ActivityName + "\n" + a.ActivityDesc + "\n" + a.Description)
+}
+
+// 活动存续时间、额度有效期和领取状态均不是周期证据。
 var (
 	dailyClaim = regexp.MustCompile(dailyPeriod + ` *` + perPerson + ` *(仅可|可以|可|能|限|最多可?|仅限)? *` +
 		`(领取|领 *[一1] *次|签到|领用|领[0-9]+)|\b(claim daily|daily claim|claim once per day|daily check[- ]?in)\b`)

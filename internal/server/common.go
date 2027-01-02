@@ -2,12 +2,15 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -344,7 +347,47 @@ func (s *Server) CheckinAccount(ctx context.Context, id string, claimAll bool) (
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	client := s.Up.ForProxy(cur.Proxy)
-	st, claimErr := client.ClaimActivities(cctx, cur.Session, claimAll)
+	// 已持有账号锁。先持久化占位，超时、重启或覆盖签到快照后也不重复提交。
+	reserve := func(day, code string) bool {
+		if day != scnet.BeijingDay(time.Now()) || cctx.Err() != nil {
+			return false
+		}
+		reserved := false
+		s.Store.UpdateAccount(id, func(a *scnet.Account) {
+			if !a.Enabled {
+				return
+			}
+			if a.FreeAttemptDay != day {
+				a.FreeAttemptDay, a.FreeAttempts = day, nil
+			}
+			for _, old := range a.FreeAttempts {
+				if old == code {
+					return
+				}
+			}
+			a.FreeAttempts = append(a.FreeAttempts, code)
+			reserved = true
+		})
+		return reserved && s.Store.Save() == nil
+	}
+	run := func() (*scnet.CheckinStatus, error) {
+		if claimAll {
+			return client.ClaimActivities(cctx, cur.Session, true)
+		}
+		approval, err := os.ReadFile(filepath.Join(filepath.Dir(s.Store.Path()), "free-direct.sha256"))
+		approved := func(code, name, end string) bool {
+			parts := []string{id, code, name, end}
+			for _, v := range parts {
+				if v == "" || strings.ContainsRune(v, 0) {
+					return false
+				}
+			}
+			sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+			return err == nil && strings.TrimSpace(string(approval)) == fmt.Sprintf("%x", sum)
+		}
+		return client.ClaimScheduled(cctx, cur.Session, scnet.DirectPolicy{Reserve: reserve, Approved: approved})
+	}
+	st, claimErr := run()
 	if claimErr != nil {
 		var he *scnet.HTTPError
 		if errors.As(claimErr, &he) && he.AuthFailed() && (strings.TrimSpace(cur.DesktopToken) != "" || hasPasswordLogin(cur)) {
@@ -352,7 +395,7 @@ func (s *Server) CheckinAccount(ctx context.Context, id string, claimAll bool) (
 				s.applySession(cur.ID, sess)
 				cur = s.Store.Account(cur.ID)
 				if cur != nil && cur.Session != nil {
-					st, claimErr = client.ClaimActivities(cctx, cur.Session, claimAll)
+					st, claimErr = run()
 				}
 			}
 		}

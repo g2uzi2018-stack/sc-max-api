@@ -12,6 +12,10 @@ import (
 
 // Replies are synthetic. No real sessions, platform traffic or persistent storage.
 func runCheck(t *testing.T, activities []publishedActivity, all bool, replies ...any) (*CheckinStatus, int, int) {
+	return runReservedCheck(t, activities, all, nil, replies...)
+}
+
+func runReservedCheck(t *testing.T, activities []publishedActivity, all bool, reserve func(string, string) bool, replies ...any) (*CheckinStatus, int, int) {
 	t.Helper()
 	var reads, writes atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +42,7 @@ func runCheck(t *testing.T, activities []publishedActivity, all bool, replies ..
 	defer srv.Close()
 	client := NewClient()
 	client.WebOrigin = srv.URL
-	st, err := client.ClaimActivities(context.Background(), &Session{Cookie: "test", AccessJWT: "test"}, all)
+	st, err := client.processActivities(context.Background(), &Session{Cookie: "test", AccessJWT: "test"}, all, time.Now(), DirectPolicy{Reserve: reserve})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +51,37 @@ func runCheck(t *testing.T, activities []publishedActivity, all bool, replies ..
 
 func benefit(name string) publishedActivity {
 	return publishedActivity{MarketActivityID: name, ActivityName: name, Status: "enable", HasResource: true}
+}
+
+func TestDirectGate(t *testing.T) {
+	yes, no := true, false
+	a := benefit("开年福利")
+	a.ActivityDesc = "免费直接领取"
+	a.Eligible = &yes
+	for _, tc := range []struct {
+		name, desc, extra string
+		eligible          *bool
+	}{
+		{"开年福利", "", "", &yes}, {"开年福利", "免费直接领取", "需邀请好友", &yes}, {"购买后福利", "免费直接领取", "", &yes}, {"开通会员每日领取", "免费直接领取", "", &yes}, {"开年福利", "非免费直接领取", "", &yes}, {"开年福利", "免费直接领取", "", nil}, {"开年福利", "免费直接领取", "", &no}, {"开年福利", "免费直接领取", "自动续订", &yes},
+	} {
+		b := benefit(tc.name)
+		b.ActivityDesc, b.Description, b.Eligible = tc.desc, tc.extra, tc.eligible
+		_, _, w := runReservedCheck(t, []publishedActivity{b}, false, func(string, string) bool { return true }, false, true)
+		if w != 0 {
+			t.Errorf("unsafe claim: %s", tc.name)
+		}
+	}
+	for _, tc := range []struct {
+		reply  any
+		permit bool
+		writes int
+	}{{true, true, 0}, {nil, true, 0}, {false, false, 0}, {false, true, 1}} {
+		n := 0
+		st, _, w := runReservedCheck(t, []publishedActivity{a, a}, false, func(day, code string) bool { n++; return tc.permit }, tc.reply, true)
+		if w != tc.writes || st.ClaimedCount != w || st.SuccessDay != "" || n > 1 || tc.reply != false && n != 0 {
+			t.Error("incorrect preflight, reservation or confirmation")
+		}
+	}
 }
 
 func TestUnknownObserveWithoutClaim(t *testing.T) {

@@ -433,10 +433,12 @@ type Account struct {
 	SearchKey   string      `json:"search_key,omitempty"`
 	SearchKeyAt int64       `json:"search_key_at,omitempty"`
 
-	Balance   *Balance          `json:"balance,omitempty"`
-	FreeQuota *FreeQuotaSummary `json:"free_quota,omitempty"`
-	Checkin   *CheckinStatus    `json:"checkin,omitempty"`
-	User      *UserInfo         `json:"user,omitempty"`
+	Balance        *Balance          `json:"balance,omitempty"`
+	FreeQuota      *FreeQuotaSummary `json:"free_quota,omitempty"`
+	Checkin        *CheckinStatus    `json:"checkin,omitempty"`
+	FreeAttemptDay string            `json:"free_attempt_day,omitempty"`
+	FreeAttempts   []string          `json:"free_attempts,omitempty"`
+	User           *UserInfo         `json:"user,omitempty"`
 
 	LastUsed int64  `json:"last_used"`
 	LastErr  string `json:"last_err"`
@@ -477,6 +479,7 @@ func (a *Account) Clone() *Account {
 	cp.Balance = a.Balance.Clone()
 	cp.FreeQuota = a.FreeQuota.Clone()
 	cp.Checkin = a.Checkin.Clone()
+	cp.FreeAttempts = append([]string(nil), a.FreeAttempts...)
 	if a.User != nil {
 		u := *a.User
 		cp.User = &u
@@ -513,6 +516,8 @@ func (a *Account) MergeFrom(ex *Account) {
 	if a.FreeQuota == nil {
 		a.FreeQuota = ex.FreeQuota.Clone()
 	}
+	a.FreeAttemptDay = ex.FreeAttemptDay
+	a.FreeAttempts = append([]string(nil), ex.FreeAttempts...)
 	if a.Checkin == nil {
 		a.Checkin = ex.Checkin.Clone()
 	}

@@ -40,6 +40,21 @@ func (c *Client) ClaimActivities(ctx context.Context, sess *Session, claimAll bo
 }
 
 func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll bool, now time.Time) (*CheckinStatus, error) {
+	return c.processActivities(ctx, sess, claimAll, now, DirectPolicy{})
+}
+
+type DirectPolicy struct {
+	Reserve  func(day, code string) bool
+	Approved func(code, name, end string) bool
+}
+
+// ClaimScheduled 只有能持久化尝试记录的调度端可自动处理非每日免费直领。
+func (c *Client) ClaimScheduled(ctx context.Context, sess *Session, policy DirectPolicy) (*CheckinStatus, error) {
+	return c.processActivities(ctx, sess, false, time.Now(), policy)
+}
+
+func (c *Client) processActivities(ctx context.Context, sess *Session, claimAll bool, now time.Time, policy DirectPolicy) (*CheckinStatus, error) {
+	reserve := policy.Reserve
 	today := BeijingDay(now)
 	activities, err := c.listClientActivities(ctx, sess)
 	if err != nil {
@@ -97,9 +112,25 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 			out.Items = append(out.Items, item)
 			continue
 		}
-		if !claimAll && !item.Daily {
+		if !claimAll && act.conditional() {
+			item.Status, item.Message = "skipped", "存在消费或额外操作提示，未自动领取"
+			out.Items = append(out.Items, item)
+			continue
+		}
+		approved := policy.Approved != nil && item.EndTime != "" && policy.Approved(code, item.ActivityName, item.EndTime)
+		direct := !claimAll && !item.Daily && reserve != nil && act.freeDirect(approved)
+		if direct {
+			item.Reason = "明确免费直领，不按每日签到计数"
+			if approved {
+				item.Reason = "已确认本期可直领，不按每日签到计数"
+			}
+		}
+		if !claimAll && !item.Daily && !direct {
 			item.Status = "skipped"
 			item.Message = "未自动领取"
+			if reserve != nil {
+				item.Message = "未确认免费直领或资格，未自动领取"
+			}
 			if kind == "unknown" {
 				pending = append(pending, len(out.Items))
 			}
@@ -128,6 +159,13 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 			continue
 		}
 
+		if direct && !reserve(today, code) {
+			targetedCount--
+			item.Status, item.RedeemState = "skipped", "unclaimed"
+			item.Message = "今日已尝试或无法安全记录，未再次提交"
+			out.Items = append(out.Items, item)
+			continue
+		}
 		claimErr := c.claimAndRedeem(ctx, sess, code)
 		// 无论 claim-and-redeem 返回成功还是异常，均复查一次 redeem-status 确认真实到账状态。
 		confirmed, verifyErr := c.checkRedeemStatus(ctx, sess, code)
@@ -141,7 +179,12 @@ func (c *Client) claimActivitiesAt(ctx context.Context, sess *Session, claimAll 
 		}
 		failedCount++
 		item.Status = "failed"
-		if claimErr != nil {
+		if direct {
+			item.Message = "已尝试，未确认领取成功，今日不再自动提交"
+			if verifyErr == nil {
+				item.RedeemState = "unclaimed"
+			}
+		} else if claimErr != nil {
 			item.Message = claimErr.Error()
 		} else if verifyErr != nil {
 			item.Message = "已提交，领取结果待核实"
